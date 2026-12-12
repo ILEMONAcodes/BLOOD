@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import json
 import logging
 import re
 from dataclasses import replace
@@ -14,6 +15,7 @@ from mi.db.connection import database_url
 from mi.providers.helius import HeliusClient
 from mi.wallets.backfill import backfill_wallet
 from mi.wallets.discovery import discover_in_pool, record_leaderboard_candidate
+from mi.wallets.report import reconstruct_wallet
 
 _LOG = logging.getLogger("mi.wallets")
 _ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
@@ -43,6 +45,12 @@ async def run(settings: Settings, args: argparse.Namespace) -> bool:
             async with sessions.begin() as session:
                 added = await record_leaderboard_candidate(session, args.wallet, args.source_url)
             _LOG.info("New unverified leaderboard sources recorded: %d", added)
+            return True
+
+        if args.command == "positions":
+            async with sessions() as session:
+                report = await reconstruct_wallet(session, args.wallet, args.from_slot, args.through_slot)
+            print(json.dumps(report, indent=2))
             return True
 
         async with httpx.AsyncClient() as http:
@@ -84,14 +92,17 @@ def main() -> None:
     backfill.add_argument("--from-slot", required=True, type=int)
     backfill.add_argument("--through-slot", required=True, type=int)
     backfill.add_argument("--max-credits", required=True, type=int, help="Maximum estimated RPC credits for this run")
+    positions = commands.add_parser("positions", help="Reconstruct FIFO lots and PnL for a complete backfill")
+    positions.add_argument("--wallet", required=True, type=address)
+    positions.add_argument("--from-slot", required=True, type=int)
+    positions.add_argument("--through-slot", required=True, type=int)
     args = parser.parse_args()
     if args.command == "scan" and not 1 <= args.limit <= 1000:
         parser.error("--limit must be between 1 and 1000")
-    if args.command == "backfill":
-        if not 0 <= args.from_slot <= args.through_slot < 2**63:
-            parser.error("Expected a valid inclusive slot range")
-        if args.max_credits < 1:
-            parser.error("--max-credits must be positive")
+    if args.command in ("backfill", "positions") and not 0 <= args.from_slot <= args.through_slot < 2**63:
+        parser.error("Expected a valid inclusive slot range")
+    if args.command == "backfill" and args.max_credits < 1:
+        parser.error("--max-credits must be positive")
 
     logging.basicConfig(level=logging.INFO)
     try:

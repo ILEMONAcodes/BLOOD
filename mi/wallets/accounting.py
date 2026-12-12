@@ -1,0 +1,226 @@
+"""Reconcile decoded swaps with observed wallet token balances."""
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+from mi.decode.pump import DecodedSwap, DecodeError, decode_transaction
+from mi.decode.pump_layouts import PUMP, WRAPPED_SOL
+from mi.wallets.fifo import Lot, Position
+
+_COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111"
+TokenAccount = tuple[str, str]
+
+
+class AccountingEvidenceError(ValueError):
+    """Transaction evidence cannot safely determine wallet amounts."""
+
+
+def _object(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise AccountingEvidenceError("Expected an RPC object")
+    return value
+
+
+def _array(value: object) -> list[object]:
+    if not isinstance(value, list):
+        raise AccountingEvidenceError("Expected an RPC array")
+    return value
+
+
+def _uint(value: object) -> int:
+    if type(value) is not int or not 0 <= value < 2**64:
+        raise AccountingEvidenceError("Expected an unsigned base-unit amount")
+    return value
+
+
+def _keys(message: dict[str, object], meta: dict[str, object]) -> list[str]:
+    keys = list(_array(message.get("accountKeys")))
+    if meta.get("loadedAddresses") is not None:
+        loaded = _object(meta["loadedAddresses"])
+        keys.extend(_array(loaded.get("writable")))
+        keys.extend(_array(loaded.get("readonly")))
+    if not keys or not all(isinstance(key, str) for key in keys) or len(set(keys)) != len(keys):
+        raise AccountingEvidenceError("Wallet account keys are invalid")
+    return [key for key in keys if isinstance(key, str)]
+
+
+def _token_balances(value: object, keys: list[str], wallet: str) -> dict[TokenAccount, int]:
+    balances: dict[TokenAccount, int] = {}
+    seen: set[int] = set()
+    for item in _array(value):
+        row = _object(item)
+        index = _uint(row.get("accountIndex"))
+        owner = row.get("owner")
+        mint = row.get("mint")
+        if index >= len(keys) or index in seen or not isinstance(owner, str) or not isinstance(mint, str):
+            raise AccountingEvidenceError("Token balance ownership or account identity is missing")
+        seen.add(index)
+        if owner != wallet or mint == WRAPPED_SOL:
+            continue
+        amount = _object(row.get("uiTokenAmount")).get("amount")
+        if not isinstance(amount, str) or not (1 <= len(amount) <= 20 and amount.isascii() and amount.isdecimal()):
+            raise AccountingEvidenceError("Invalid raw token amount")
+        balances[keys[index], mint] = _uint(int(amount))
+    return balances
+
+
+def _quote(
+    swap: DecodedSwap,
+    keys: list[str],
+    message: dict[str, object],
+    meta: dict[str, object],
+    fee: int,
+) -> int | None:
+    if swap.wallet_quote_transfer is not None:
+        return swap.wallet_quote_transfer if swap.wallet_quote_transfer > 0 else None
+    if swap.program != PUMP or swap.side != "sell" or swap.location.inner_index is not None:
+        return None
+    # Isolate a direct curve sale. Other instructions may move SOL, reclaim rent, or pay tips.
+    for index, item in enumerate(_array(message.get("instructions"))):
+        program_index = _uint(_object(item).get("programIdIndex"))
+        if index != swap.location.instruction_index and (
+            program_index >= len(keys) or keys[program_index] != _COMPUTE_BUDGET
+        ):
+            return None
+    index = keys.index(swap.wallet)
+    before = _array(meta.get("preBalances"))
+    after = _array(meta.get("postBalances"))
+    if len(before) != len(keys) or len(after) != len(keys):
+        return None
+    gross_credit = _uint(after[index]) - _uint(before[index]) + fee
+    return gross_credit if 0 < gross_credit <= swap.quote_amount else None
+
+
+@dataclass(slots=True)
+class WalletLedger:
+    address: str
+    positions: dict[str, Position] = field(default_factory=dict)
+    issues: list[tuple[str, str]] = field(default_factory=list)
+    network_fees_lamports: int = 0
+    unallocated_network_fees_lamports: int = 0
+    observed_at: int | None = None
+    _accounts: dict[TokenAccount, int] = field(default_factory=dict, init=False)
+    _seen: set[str] = field(default_factory=set, init=False)
+
+    def apply(self, signature: str, payload: dict[str, object]) -> None:
+        if signature in self._seen:
+            return
+        self._seen.add(signature)
+        raw_time = payload.get("blockTime")
+        timestamp = raw_time if type(raw_time) is int and 0 <= raw_time <= 253_402_300_799 else None
+        self.observed_at = timestamp
+        fee = 0
+        try:
+            meta = _object(payload.get("meta"))
+            transaction = _object(payload.get("transaction"))
+            message = _object(transaction.get("message"))
+            keys = _keys(message, meta)
+            if _array(transaction.get("signatures"))[:1] != [signature] or self.address not in keys or "err" not in meta:
+                raise AccountingEvidenceError("Transaction identity, wallet, or status is missing")
+            fee = _uint(meta.get("fee")) if keys[0] == self.address else 0
+            self.network_fees_lamports += fee
+            if meta["err"] is not None:
+                self.unallocated_network_fees_lamports += fee
+                return
+            before = _token_balances(meta.get("preTokenBalances"), keys, self.address)
+            after = _token_balances(meta.get("postTokenBalances"), keys, self.address)
+            decoded = decode_transaction(payload)
+            swaps = [swap for swap in decoded.swaps if swap.wallet == self.address]
+            quotes = [_quote(swap, keys, message, meta, fee) for swap in swaps]
+        except (AccountingEvidenceError, DecodeError) as error:
+            self.unallocated_network_fees_lamports += fee
+            self.issues.append((signature, str(error)))
+            for position in self.positions.values():
+                position.reset_basis(position.amount)
+            return
+        if decoded.issues:
+            self.issues.append((signature, "Unresolved Pump instruction"))
+        self._apply_balances(signature, timestamp, before, after, swaps, quotes, fee, bool(decoded.issues))
+
+    def _apply_balances(
+        self,
+        signature: str,
+        timestamp: int | None,
+        before: dict[TokenAccount, int],
+        after: dict[TokenAccount, int],
+        swaps: list[DecodedSwap],
+        quotes: list[int | None],
+        fee: int,
+        unresolved: bool,
+    ) -> None:
+        changes: dict[str, int] = defaultdict(int)
+        opening: dict[str, int] = defaultdict(int)
+        corrections: dict[str, int] = defaultdict(int)
+        for account in sorted(before.keys() | after.keys()):
+            mint = account[1]
+            old, new = before.get(account, 0), after.get(account, 0)
+            known = self._accounts.get(account)
+            if known is None:
+                opening[mint] += old
+            elif known != old:
+                corrections[mint] += old - known
+            self._accounts[account] = new
+            changes[mint] += new - old
+
+        for mint in changes:
+            position = self.positions.setdefault(mint, Position())
+            if mint in corrections:
+                position.reset_basis(position.amount + opening[mint] + corrections[mint])
+                self.issues.append((signature, f"Balance gap for mint {mint}"))
+            elif opening[mint]:
+                position.acquire(Lot(opening[mint], None, None, None), opening=True)
+
+        trades: dict[str, list[tuple[DecodedSwap, int | None]]] = defaultdict(list)
+        for swap, quote in zip(swaps, quotes, strict=True):
+            trades[swap.mint].append((swap, quote))
+
+        trusted: set[str] = set()
+        for mint, events in trades.items():
+            if not unresolved and _fits_balance(self.positions.get(mint), events, changes.get(mint, 0)):
+                trusted.add(mint)
+            else:
+                self.issues.append((signature, f"Swap and wallet token balances do not reconcile for mint {mint}"))
+
+        fully_priced = (
+            len(trusted) == len(trades) and all(quote is not None for quote in quotes)
+            and all(not delta or mint in trusted for mint, delta in changes.items())
+        )
+        allocated = fee if fully_priced and swaps else 0
+        self.unallocated_network_fees_lamports += fee - allocated
+        for mint in sorted(changes.keys() | trades.keys()):
+            if mint in trusted:
+                position = self.positions[mint]
+                for swap, quote in trades[mint]:
+                    event_fee = allocated // len(swaps) if allocated else 0
+                    # The remainder goes to the final decoded swap to conserve lamports.
+                    if allocated and swap is swaps[-1]:
+                        event_fee += allocated % len(swaps)
+                    amount = swap.wallet_base_transfer
+                    if quote is None:
+                        self.issues.append((signature, f"Wallet SOL amount unavailable for mint {mint}"))
+                    if swap.side == "buy":
+                        position.acquire(Lot(amount, None if quote is None else quote + event_fee, timestamp, signature))
+                    else:
+                        position.dispose(
+                            amount, sale=True, proceeds=None if quote is None else quote - event_fee,
+                            timestamp=timestamp, signature=signature,
+                        )
+                continue
+            delta = changes.get(mint, 0)
+            if delta > 0:
+                self.positions[mint].acquire(Lot(delta, None, timestamp, signature))
+            elif delta < 0:
+                self.positions[mint].dispose(-delta, signature=signature)
+            if delta and mint not in trades:
+                self.issues.append((signature, f"Token movement without verified swap for mint {mint}"))
+
+
+def _fits_balance(position: Position | None, events: list[tuple[DecodedSwap, int | None]], delta: int) -> bool:
+    if position is None:
+        return False
+    quantity = opening = position.amount
+    for swap, _ in events:
+        quantity += swap.wallet_base_transfer if swap.side == "buy" else -swap.wallet_base_transfer
+        if quantity < 0:
+            return False
+    return quantity == opening + delta

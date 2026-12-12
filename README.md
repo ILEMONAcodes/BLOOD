@@ -147,6 +147,33 @@ to transactions that reference the requested wallet address in the provider's
 address index. Balance reconciliation, token-account history, and PnL are
 separate work before a wallet can be ranked.
 
+## Reconstruct FIFO positions on a cloud host
+
+Run against the same wallet and slot window as a completed backfill. The
+command reads PostgreSQL and emits a JSON report.
+
+```sh
+uv run --locked python -m mi.wallets positions --wallet "$WALLET" \
+  --from-slot "$START_SLOT" --through-slot "$END_SLOT"
+```
+
+The report reconciles wallet token accounts touched in the history against
+their transaction balances. Pump.fun and PumpSwap trades use verified wallet
+amounts. Each sale consumes the oldest lots and allocates cost and proceeds
+in integer lamports. Wallet-paid network and priority fees are included once
+when the transaction's trades can be priced. Unallocated fees are reported
+separately. Other SOL movements, such as rent and tips, are outside the trade
+PnL figures. Compound curve sells without an attributable SOL credit stay
+unpriced.
+
+Opening balances and movements without verified trades carry unknown cost
+basis. Any known-basis PnL is a subtotal when the report also lists unpriced
+sales. A range with multiple wallet transactions in a slot requires their
+verified block indexes. Unrealized PnL requires known basis for the entire
+position and an assembled Jupiter quote for the wallet and position size
+observed within five seconds before the last wallet transaction. The mark uses
+the quote's minimum output before any future network fees.
+
 ## Map
 | File | Purpose |
 |---|---|
