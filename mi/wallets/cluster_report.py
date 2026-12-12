@@ -14,7 +14,7 @@ from mi.db.models import (
     WalletHistoryTransaction,
 )
 from mi.db.repositories import insert_once
-from mi.decode.pump import DecodeError, decode_transaction
+from mi.decode.pump import DecodedSolTransfer, DecodedSwap, DecodeError, decode_transaction
 from mi.wallets.clustering import (
     RULE_VERSION,
     cluster_wallets,
@@ -54,8 +54,8 @@ async def record_wallet_clusters(
         ))
         .order_by(WalletHistoryTransaction.signature, WalletHistoryTransaction.wallet_id)
     )
-    swaps = []
-    transfers = []
+    swaps: list[DecodedSwap] = []
+    transfers: list[DecodedSolTransfer] = []
     issues: dict[str, list[str]] = {}
     for signature, copies in groupby(history, key=lambda row: row.signature):
         row = next(copies)
