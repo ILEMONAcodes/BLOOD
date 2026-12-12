@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from mi.core.config import Settings
 from mi.core.logging import redact_logs
 from mi.db.connection import database_url
+from mi.providers.helius import HeliusClient
 from mi.wallets.discovery import discover_in_pool, record_leaderboard_candidate
 
 _LOG = logging.getLogger("mi.wallets")

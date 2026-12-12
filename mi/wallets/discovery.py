@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from mi.db.models import Pool, Swap, Token, Venue, Wallet, WalletCandidateSource
 from mi.db.repositories import insert_once
-from mi.decode.pump import DecodeError, DecodedSwap, decode_transaction
+from mi.decode.pump import DecodedSwap, DecodeError, decode_transaction
 from mi.decode.pump_layouts import PUMP, PUMP_SWAP, WRAPPED_SOL
 from mi.providers.helius import HeliusClient
 
