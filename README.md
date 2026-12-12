@@ -118,6 +118,35 @@ address and the public page where it appeared.
 uv run --locked python -m mi.wallets add-leaderboard --wallet "$WALLET" --source-url "$PUBLIC_LEADERBOARD"
 ```
 
+## Backfill wallet history on a cloud host
+
+After discovering or registering a wallet, run a backfill for an inclusive
+slot window. Repeat the same wallet and bounds to resume.
+
+```sh
+uv run --locked python -m mi.wallets backfill --wallet "$WALLET" \
+  --from-slot "$START_SLOT" --through-slot "$END_SLOT" --max-credits 200
+```
+
+PostgreSQL retains the pagination cursor, pending signatures, and exact
+transaction JSON, including failed transactions that may have paid fees.
+Each invocation uses the smaller of `--max-credits` and
+`HELIUS_RPC_CREDIT_BUDGET`, counting each dispatched RPC attempt, including
+retries. Provider usage across other processes is accounted for separately.
+[Helius credit schedule](https://www.helius.dev/docs/billing/credits)
+
+- `complete` means finalized address-history pagination crossed the lower slot
+  boundary and every in-range signature has a validated transaction payload.
+- `partial` means pagination or transaction fetching is checkpointed and has
+  more work to do.
+- `uncertain` means a missing or inconsistent provider response prevented
+  verification. Rerun the same window to retry from its saved checkpoint.
+
+The command exits nonzero for partial and uncertain windows. Coverage applies
+to transactions that reference the requested wallet address in the provider's
+address index. Balance reconciliation, token-account history, and PnL are
+separate work before a wallet can be ranked.
+
 ## Map
 | File | Purpose |
 |---|---|

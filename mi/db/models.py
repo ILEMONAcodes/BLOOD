@@ -1,10 +1,11 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import ClassVar
+from typing import ClassVar, TypedDict
 from uuid import UUID
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
@@ -251,3 +253,48 @@ class WalletCandidateSource(ObservedRecord):
     wallet_id: Mapped[UUID] = mapped_column(ForeignKey("wallets.id"))
     swap_id: Mapped[UUID | None] = mapped_column(ForeignKey("swaps.id"))
     reference: Mapped[str | None] = mapped_column(Text)
+
+
+class PendingWalletSignature(TypedDict):
+    signature: str
+    slot: int
+    failed: bool
+    transaction_index: int | None
+
+
+class WalletBackfill(ObservedRecord):
+    __tablename__ = "wallet_backfills"
+    identity_constraint = "uq_wallet_backfills_window"
+    __table_args__ = (
+        UniqueConstraint("wallet_id", "start_slot", "end_slot", name=identity_constraint),
+        CheckConstraint("start_slot >= 0 AND end_slot >= start_slot"),
+        CheckConstraint("status IN ('partial', 'uncertain', 'complete')"),
+        CheckConstraint("(before_signature IS NULL) = (before_slot IS NULL)"),
+    )
+
+    wallet_id: Mapped[UUID] = mapped_column(ForeignKey("wallets.id"))
+    start_slot: Mapped[int] = mapped_column(BigInteger)
+    end_slot: Mapped[int] = mapped_column(BigInteger)
+    before_signature: Mapped[str | None] = mapped_column(Text)
+    before_slot: Mapped[int | None] = mapped_column(BigInteger)
+    pending: Mapped[list[PendingWalletSignature]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    reached_lower_bound: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    status: Mapped[str] = mapped_column(Text, server_default=text("'partial'"))
+    reason: Mapped[str | None] = mapped_column(Text)
+
+
+class WalletHistoryTransaction(ObservedRecord):
+    __tablename__ = "wallet_history_transactions"
+    identity_constraint = "uq_wallet_history_transactions_signature"
+    __table_args__ = (
+        UniqueConstraint("wallet_id", "signature", name=identity_constraint),
+        CheckConstraint("slot >= 0"),
+        CheckConstraint("transaction_index >= 0"),
+    )
+
+    wallet_id: Mapped[UUID] = mapped_column(ForeignKey("wallets.id"))
+    signature: Mapped[str] = mapped_column(Text)
+    slot: Mapped[int] = mapped_column(BigInteger)
+    failed: Mapped[bool] = mapped_column(Boolean)
+    transaction_index: Mapped[int | None] = mapped_column(BigInteger)
+    payload_json: Mapped[str] = mapped_column(Text)

@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import logging
 import re
+from dataclasses import replace
 from urllib.parse import urlsplit
 
 import httpx
@@ -11,6 +12,7 @@ from mi.core.config import Settings
 from mi.core.logging import redact_logs
 from mi.db.connection import database_url
 from mi.providers.helius import HeliusClient
+from mi.wallets.backfill import backfill_wallet
 from mi.wallets.discovery import discover_in_pool, record_leaderboard_candidate
 
 _LOG = logging.getLogger("mi.wallets")
@@ -44,6 +46,20 @@ async def run(settings: Settings, args: argparse.Namespace) -> bool:
             return True
 
         async with httpx.AsyncClient() as http:
+            if args.command == "backfill":
+                effective_budget = min(args.max_credits, settings.helius_rpc_credit_budget)
+                budgeted = replace(settings, helius_rpc_credit_budget=effective_budget)
+                result = await backfill_wallet(
+                    sessions, HeliusClient(http, budgeted), address=args.wallet,
+                    start_slot=args.from_slot, end_slot=args.through_slot,
+                )
+                _LOG.info(
+                    "Wallet history %s for slots %d through %d. Estimated RPC credits used %d of %d.",
+                    result.status, args.from_slot, args.through_slot, result.estimated_credits, effective_budget,
+                )
+                if result.reason is not None:
+                    _LOG.info("%s", result.reason)
+                return result.status == "complete"
             count, incomplete = await discover_in_pool(
                 sessions, HeliusClient(http, settings), mint=args.mint, pool=args.pool, limit=args.limit,
             )
@@ -54,7 +70,7 @@ async def run(settings: Settings, args: argparse.Namespace) -> bool:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Discover Solana wallet candidates and record their sources")
+    parser = argparse.ArgumentParser(description="Discover Solana wallets and collect their finalized history")
     commands = parser.add_subparsers(dest="command", required=True)
     scan = commands.add_parser("scan", help="Scan recent finalized signatures for a tracked token pool")
     scan.add_argument("--mint", required=True, type=address)
@@ -63,9 +79,19 @@ def main() -> None:
     leaderboard = commands.add_parser("add-leaderboard", help="Save an unverified public leaderboard lead")
     leaderboard.add_argument("--wallet", required=True, type=address)
     leaderboard.add_argument("--source-url", required=True, type=public_url)
+    backfill = commands.add_parser("backfill", help="Collect or resume a wallet's finalized history")
+    backfill.add_argument("--wallet", required=True, type=address)
+    backfill.add_argument("--from-slot", required=True, type=int)
+    backfill.add_argument("--through-slot", required=True, type=int)
+    backfill.add_argument("--max-credits", required=True, type=int, help="Maximum estimated RPC credits for this run")
     args = parser.parse_args()
     if args.command == "scan" and not 1 <= args.limit <= 1000:
         parser.error("--limit must be between 1 and 1000")
+    if args.command == "backfill":
+        if not 0 <= args.from_slot <= args.through_slot < 2**63:
+            parser.error("Expected a valid inclusive slot range")
+        if args.max_credits < 1:
+            parser.error("--max-credits must be positive")
 
     logging.basicConfig(level=logging.INFO)
     try:
@@ -77,7 +103,7 @@ def main() -> None:
         try:
             ok = asyncio.run(run(settings, args))
         except Exception:
-            _LOG.exception("Wallet discovery command failed")
+            _LOG.exception("Wallet command failed")
             raise SystemExit(1) from None
     if not ok:
         raise SystemExit(1)

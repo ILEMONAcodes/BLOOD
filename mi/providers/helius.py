@@ -83,11 +83,16 @@ class HeliusClient:
         return result
 
     async def get_signatures_for_address(
-        self, address: str, *, before: str | None = None, until: str | None = None, limit: int = 1000
+        self, address: str, *, before: str | None = None, until: str | None = None,
+        limit: int = 1000, min_context_slot: int | None = None,
     ) -> list[dict[str, object]]:
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise ValueError("Signature page size must be an integer between 1 and 1000")
         options: dict[str, object] = {"commitment": "finalized", "limit": limit}
+        if min_context_slot is not None:
+            if type(min_context_slot) is not int or not 0 <= min_context_slot < 2**64:
+                raise ValueError("Minimum context slot must be an unsigned 64-bit integer")
+            options["minContextSlot"] = min_context_slot
         if before is not None:
             options["before"] = before
         if until is not None:
