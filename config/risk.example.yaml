@@ -1,0 +1,22 @@
+# Placeholders, not recommendations. Percentages are fractions of equity unless noted.
+risk_per_trade: 0.005
+max_position: 0.02
+max_total_exposure: 0.06
+max_concurrent_positions: 3
+max_exposure_per_wallet_signal: 0.02
+max_exposure_correlated: 0.04
+max_daily_turnover: 0.20
+daily_loss_limit: 0.02
+max_drawdown: 0.10
+stop_pct: 0.25                  # of entry price
+trailing_stop_pct: 0.20
+max_hold_minutes: 240
+max_entry_slippage_bps: 300
+max_exit_slippage_bps: 1000
+emergency_exit_slippage_bps: 3000
+min_liquidity_usd: 50000
+max_pool_share: 0.005           # of pool liquidity
+max_top10_holder_pct: 0.30      # excluding pools and curve
+approval_ttl_seconds: 60
+max_price_move_after_approval: 0.03
+quote_stale_seconds: 5
