@@ -53,7 +53,7 @@ async def _token_id(session: AsyncSession, mint: str, token_program: str | None 
     return token.id
 
 
-async def record_swap_candidate(session: AsyncSession, swap: DecodedSwap) -> bool:
+async def store_finalized_swap(session: AsyncSession, swap: DecodedSwap) -> UUID:
     provenance = {"source": _ONCHAIN, "confidence": Decimal(1)}
     base_id = await _token_id(session, swap.mint, swap.token_program)
     quote_id = await _token_id(session, WRAPPED_SOL)
@@ -91,6 +91,11 @@ async def record_swap_candidate(session: AsyncSession, swap: DecodedSwap) -> boo
         ) != (swap.wallet, pool_id, location.slot, swap.side, swap.base_amount, swap.quote_amount):
             raise ValueError("Stored swap conflicts with finalized transaction")
         swap_id = stored.id
+    return swap_id
+
+
+async def record_swap_candidate(session: AsyncSession, swap: DecodedSwap) -> bool:
+    swap_id = await store_finalized_swap(session, swap)
     return await _record_candidate(session, swap.wallet, swap_id=swap_id)
 
 

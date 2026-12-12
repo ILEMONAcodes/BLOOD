@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from mi.bot.wallet_views import monitored_wallets, top_wallets
 from mi.core.config import Settings
 from mi.db.breaker import breaker_state, kill_buys
 from mi.db.models import TelegramCommand
@@ -17,8 +18,11 @@ from mi.providers.telegram import (
 )
 
 _LOG = logging.getLogger(__name__)
-_HELP = "/start — welcome\n/help — commands\n/status — bot and buy breaker status\n/kill — stop new buys"
-_COMMANDS = frozenset(("/start", "/help", "/status", "/kill"))
+_HELP = (
+    "/start — welcome\n/help — commands\n/status — bot and buy breaker status\n/kill — stop new buys"
+    "\n/wallets — monitored wallets\n/topwallets — latest wallet research scores"
+)
+_COMMANDS = frozenset(("/start", "/help", "/status", "/kill", "/wallets", "/topwallets"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +82,10 @@ async def handle_update(
             case "/kill":
                 state = await kill_buys(session, user_id=command.user_id)
                 message = f"Buy breaker {state}. New buys blocked."
+            case "/wallets":
+                message = await monitored_wallets(session, settings.wallet_monitor_addresses)
+            case "/topwallets":
+                message = await top_wallets(session)
             case "/start":
                 message = f"Meme Intelligence\n{_HELP}"
             case _:

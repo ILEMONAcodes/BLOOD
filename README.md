@@ -42,8 +42,9 @@ the cursor. It also reconciles while connected so quiet gaps can be recovered.
 Redis stores one stream entry per transaction signature, even across overlapping
 addresses. Stream order is delivery order, since later recovery can append older
 slots. The ingestor stops when `INGEST_STREAM_CAPACITY` is reached and retains the
-backlog and cursor for recovery. The fixture tests use disposable Redis and never
-contact Helius. Continuous running and stream consumption are separate milestones.
+backlog and cursor for recovery. The wallet worker below archives queued
+signatures and releases consumed entries. The fixture tests use disposable
+Redis and never contact Helius.
 
 ## Record token snapshots on a cloud host
 
@@ -85,7 +86,7 @@ Apply the migrations with `make migrate`. Configure `DATABASE_URL` and
 `TELEGRAM_ALLOWED_USER_IDS` to comma-separated numeric user IDs. Run
 `make run-bot` as a supervised cloud worker, with one polling worker per bot
 token and Telegram webhook delivery disabled. The commands are `/start`,
-`/help`, `/status`, and `/kill`, available in allowlisted private chats.
+`/help`, `/status`, `/kill`, `/wallets`, and `/topwallets`, available in allowlisted private chats.
 
 `/kill` persists the buy breaker in PostgreSQL before the bot replies. The
 command preserves a stronger `HALTED` state and records the authorized user.
@@ -205,6 +206,31 @@ The command saves the evidence and rule version in PostgreSQL. Each link
 includes the transaction signatures and instruction positions that support
 it. The confirmation count treats each linked group as one and withholds the
 count if available histories disagree or relevant decoding is incomplete.
+
+## Monitor wallet activity on a cloud host
+
+Configure `WALLET_MONITOR_ADDRESSES` as a comma-separated list of wallets and
+include them in the ingestor's `INGEST_ADDRESSES`. Set the same wallet list on
+the bot. Run `make run-ingestor` and `make run-worker` as separate supervised
+services on the cloud host, with `DATABASE_URL`, `REDIS_URL`, and
+`HELIUS_API_KEY` available where required. Use a persistent Redis instance
+without eviction. The wallet worker is the archival consumer of the signature
+stream. Other services can read accepted transactions from PostgreSQL.
+
+The worker fetches finalized transaction payloads, archives them in
+PostgreSQL, then acknowledges and releases the Redis entries. On restart it
+reclaims pending entries idle for at least two minutes. A replay after a
+database commit reuses the archive. Unavailable provider data stays pending,
+and malformed feed entries are archived as rejected. The existing ingestor
+reconciles missing signatures from its stored address cursors. Each process
+has its own Helius credit estimate. Budget exhaustion stops that process.
+
+The worker reports buys, adds, partial exits, exits of observed token accounts
+and unusual movements using balances touched by each transaction. The
+classification covers the observed token accounts. Quote amounts are wallet
+lamport transfers before network fees where available. `/wallets` displays the
+latest recorded activity for each configured wallet. `/topwallets` displays
+the latest comparable research score cohort.
 
 ## Map
 | File | Purpose |

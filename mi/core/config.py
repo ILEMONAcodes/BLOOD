@@ -20,6 +20,7 @@ class Settings:
     helius_rpc_credit_budget: int = HELIUS_FREE_CREDITS
     ingest_addresses: tuple[str, ...] = ()
     ingest_stream_capacity: int = 10_000
+    wallet_monitor_addresses: tuple[str, ...] = ()
     jupiter_api_key: SecretStr | None = None
     telegram_bot_token: SecretStr | None = None
     telegram_allowed_user_ids: frozenset[int] = frozenset()
@@ -47,6 +48,9 @@ class Settings:
             ),
             ingest_addresses=tuple(dict.fromkeys(filter(None, map(str.strip, env.get("INGEST_ADDRESSES", "").split(","))))),
             ingest_stream_capacity=_environment_int(env, "INGEST_STREAM_CAPACITY", 10_000, minimum=1),
+            wallet_monitor_addresses=tuple(dict.fromkeys(
+                filter(None, map(str.strip, env.get("WALLET_MONITOR_ADDRESSES", "").split(",")))
+            )),
             jupiter_api_key=SecretStr(jupiter_key) if jupiter_key else None,
             telegram_bot_token=SecretStr(bot_token) if bot_token else None,
             telegram_allowed_user_ids=_allowed_user_ids(env.get("TELEGRAM_ALLOWED_USER_IDS", "")),

@@ -31,14 +31,14 @@ class BackfillResult:
     estimated_credits: int
 
 
-def _exact_json(value: object) -> str:
+def exact_transaction_json(value: object) -> str:
     """Keep RPC JSON numbers exact, including Decimal display fields."""
     if isinstance(value, Decimal):
         return str(value)
     if isinstance(value, dict):
-        return "{" + ",".join(f"{json.dumps(key)}:{_exact_json(item)}" for key, item in value.items()) + "}"
+        return "{" + ",".join(f"{json.dumps(key)}:{exact_transaction_json(item)}" for key, item in value.items()) + "}"
     if isinstance(value, list):
-        return "[" + ",".join(_exact_json(item) for item in value) + "]"
+        return "[" + ",".join(exact_transaction_json(item) for item in value) + "]"
     return json.dumps(value, allow_nan=False)
 
 
@@ -64,7 +64,7 @@ def _signature_page(job: WalletBackfill, rows: list[dict[str, object]]) -> list[
     return page
 
 
-def _validate_transaction(entry: PendingWalletSignature, address: str, payload: dict[str, object]) -> None:
+def finalized_transaction_keys(entry: PendingWalletSignature, payload: dict[str, object]) -> list[str]:
     transaction = payload.get("transaction")
     meta = payload.get("meta")
     if not isinstance(transaction, dict) or not isinstance(meta, dict) or "err" not in meta:
@@ -85,8 +85,9 @@ def _validate_transaction(entry: PendingWalletSignature, address: str, payload: 
             entries = loaded.get(key)
             if isinstance(entries, list):
                 addresses = addresses + entries
-    if address not in addresses:
-        raise HistoryEvidenceError("Finalized transaction did not reference the requested wallet")
+    if any(not isinstance(key, str) for key in addresses):
+        raise HistoryEvidenceError("Finalized transaction account keys are invalid")
+    return [key for key in addresses if isinstance(key, str)]
 
 
 async def _save_transaction(
@@ -105,10 +106,11 @@ async def _save_transaction(
         payload = await helius.get_transaction(entry["signature"])
         if payload is None:
             raise HistoryEvidenceError("Finalized transaction payload unavailable")
-        _validate_transaction(entry, address, payload)
+        if address not in finalized_transaction_keys(entry, payload):
+            raise HistoryEvidenceError("Finalized transaction did not reference the requested wallet")
         inserted = await insert_once(
             session, WalletHistoryTransaction, wallet_id=job.wallet_id, **entry,
-            source=_SOURCE, confidence=Decimal(1), payload_json=_exact_json(payload),
+            source=_SOURCE, confidence=Decimal(1), payload_json=exact_transaction_json(payload),
         )
         if inserted is not None:
             return

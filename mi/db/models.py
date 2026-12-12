@@ -332,3 +332,41 @@ class WalletClusterRun(ObservedRecord):
     rule_version: Mapped[str] = mapped_column(Text)
     result_digest: Mapped[str] = mapped_column(Text)
     report: Mapped[dict[str, object]] = mapped_column(JSONB)
+
+
+class WalletFeedObservation(ObservedRecord):
+    __tablename__ = "wallet_feed_observations"
+    identity_constraint = "uq_wallet_feed_stream_entry"
+    __table_args__ = (
+        UniqueConstraint("stream_key", "entry_id", name=identity_constraint),
+        CheckConstraint("status IN ('processed', 'rejected')"),
+        CheckConstraint("status <> 'processed' OR (signature IS NOT NULL AND slot IS NOT NULL AND slot >= 0 AND payload_json IS NOT NULL)"),
+    )
+
+    stream_key: Mapped[str] = mapped_column(Text)
+    entry_id: Mapped[str] = mapped_column(Text)
+    signature: Mapped[str | None] = mapped_column(Text)
+    slot: Mapped[int | None] = mapped_column(BigInteger)
+    status: Mapped[str] = mapped_column(Text)
+    payload_json: Mapped[str | None] = mapped_column(Text)
+    issues: Mapped[list[str]] = mapped_column(JSONB)
+
+
+class WalletActivity(ObservedRecord):
+    __tablename__ = "wallet_activity"
+    identity_constraint = "uq_wallet_activity_swap"
+    __table_args__ = (
+        UniqueConstraint("swap_id", name=identity_constraint),
+        CheckConstraint("kind IN ('buy', 'add', 'partial_exit', 'exit_observed_accounts', 'unusual')"),
+        CheckConstraint("token_amount > 0 AND token_amount = trunc(token_amount)"),
+        CheckConstraint("quote_lamports > 0 AND quote_lamports = trunc(quote_lamports)"),
+        CheckConstraint("price_lamports_per_unit > 0"),
+    )
+
+    wallet_id: Mapped[UUID] = mapped_column(ForeignKey("wallets.id"), index=True)
+    swap_id: Mapped[UUID] = mapped_column(ForeignKey("swaps.id"))
+    kind: Mapped[str] = mapped_column(Text)
+    token_amount: Mapped[int] = mapped_column(IntegerAmount)
+    quote_lamports: Mapped[int | None] = mapped_column(IntegerAmount)
+    price_lamports_per_unit: Mapped[Decimal | None] = mapped_column(ExactDecimal)
+    reason: Mapped[str | None] = mapped_column(Text)

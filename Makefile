@@ -30,3 +30,8 @@ run-bot:
 
 kill-buys:
 	uv run --locked python -m mi.bot --kill
+
+.PHONY: run-worker
+
+run-worker:
+	uv run --locked python -m mi.worker

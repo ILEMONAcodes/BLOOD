@@ -263,3 +263,68 @@ def _fits_balance(position: Position | None, events: list[tuple[DecodedSwap, int
         if quantity < 0:
             return False
     return quantity == opening + delta
+
+
+@dataclass(frozen=True, slots=True)
+class ObservedWalletActivity:
+    swap: DecodedSwap
+    kind: str
+    quote_lamports: int | None
+    reason: str | None = None
+
+
+def inspect_wallet_activity(
+    payload: dict[str, object], address: str, swaps: list[DecodedSwap],
+) -> tuple[list[ObservedWalletActivity], list[str]]:
+    """Classify verified swaps against the wallet token accounts in this transaction."""
+    try:
+        meta = _object(payload.get("meta"))
+        message = _object(_object(payload.get("transaction")).get("message"))
+        keys = _keys(message, meta)
+        if meta.get("err") is not None:
+            return [], []
+        before = _token_balances(meta.get("preTokenBalances"), keys, address)
+        after = _token_balances(meta.get("postTokenBalances"), keys, address)
+        fee = _uint(meta.get("fee")) if keys[0] == address else 0
+    except AccountingEvidenceError as error:
+        return [ObservedWalletActivity(swap, "unusual", None, str(error)) for swap in swaps], [str(error)]
+
+    opening: dict[str, int] = defaultdict(int)
+    closing: dict[str, int] = defaultdict(int)
+    for (_, mint), amount in before.items():
+        opening[mint] += amount
+    for (_, mint), amount in after.items():
+        closing[mint] += amount
+
+    observed_mints = opening.keys() | closing.keys()
+    trades: dict[str, list[DecodedSwap]] = defaultdict(list)
+    for swap in swaps:
+        trades[swap.mint].append(swap)
+    observed: list[ObservedWalletActivity] = []
+    issues: list[str] = []
+    for mint in sorted(opening.keys() | closing.keys() | trades.keys()):
+        amount = opening[mint]
+        movements: list[ObservedWalletActivity] = []
+        for swap in trades[mint]:
+            if swap.side == "buy":
+                kind = "add" if amount > 0 else "buy"
+                amount += swap.wallet_base_transfer
+            else:
+                amount -= swap.wallet_base_transfer
+                kind = "partial_exit" if amount > 0 else "exit_observed_accounts"
+            try:
+                quote = _quote(swap, keys, message, meta, fee)
+            except AccountingEvidenceError:
+                quote = None
+            movements.append(ObservedWalletActivity(
+                swap, kind, quote, None if quote is not None else "Wallet SOL amount unavailable",
+            ))
+            if amount < 0:
+                break
+        if amount < 0 or amount != closing[mint] or mint not in observed_mints:
+            reason = f"Wallet token movement for {mint} does not reconcile with verified swaps"
+            issues.append(reason)
+            observed.extend(ObservedWalletActivity(swap, "unusual", None, reason) for swap in trades[mint])
+        else:
+            observed.extend(movements)
+    return observed, issues
