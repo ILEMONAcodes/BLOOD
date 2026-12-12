@@ -4,7 +4,6 @@ import os
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -63,8 +62,10 @@ def test_positions_report_requires_complete_history_and_a_matching_fresh_quote()
                             session, QuoteSnapshot, **common, observed_at=mark_time, scheduled_at=mark_time,
                             status=status,
                         )
-                    report: dict[str, Any] = await reconstruct_wallet(session, address, slot, slot)
-                    position = report["positions"][mint]
+                    report = await reconstruct_wallet(session, address, slot, slot)
+                    positions = report["positions"]
+                    assert isinstance(positions, dict)
+                    position = positions[mint]
                     assert position["open_known_cost_lamports"] == 7_379_325_687
                     assert position["unrealized_pnl_lamports"] is None
                     mark_time = as_of - timedelta(seconds=2)
@@ -73,8 +74,10 @@ def test_positions_report_requires_complete_history_and_a_matching_fresh_quote()
                         status="buildable",
                     )
                     report = await reconstruct_wallet(session, address, slot, slot)
-                    assert report["positions"][mint]["unrealized_pnl_lamports"] == 620_674_313
-                    assert report["positions"][mint]["valuation_quote_id"] == str(mark)
+                    positions = report["positions"]
+                    assert isinstance(positions, dict)
+                    assert positions[mint]["unrealized_pnl_lamports"] == 620_674_313
+                    assert positions[mint]["valuation_quote_id"] == str(mark)
 
                     await insert_once(
                         session, WalletHistoryTransaction, wallet_id=wallet_id, signature="second",

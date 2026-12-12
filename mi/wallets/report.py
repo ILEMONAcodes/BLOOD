@@ -29,7 +29,7 @@ async def _mark(
 ) -> QuoteSnapshot | None:
     if position.amount == 0 or any(lot.cost_lamports is None for lot in position.lots):
         return None
-    return await session.scalar(
+    matches = await session.scalars(
         select(QuoteSnapshot)
         .join(Token, Token.id == QuoteSnapshot.token_id)
         .where(
@@ -41,6 +41,7 @@ async def _mark(
         .order_by(QuoteSnapshot.observed_at.desc(), QuoteSnapshot.id)
         .limit(1)
     )
+    return matches.one_or_none()
 
 
 async def reconstruct_wallet(
