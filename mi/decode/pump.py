@@ -342,12 +342,18 @@ def _migration(instruction: _Instruction, fields: dict[str, int]) -> DecodedMigr
         raise DecodeError("Migration is missing a unique PumpSwap pool creation")
     create = candidates[0]
     _, accounts = AMM_CREATE[create.data[:8]]
-    token_program = instruction.accounts[fields["base_token_program"]]
+    token_program = create.accounts[accounts["base_token_program"]]
+    permitted_programs = {instruction.accounts[fields["base_token_program"]]}
+    if "legacy_token_2022_program" in fields:
+        permitted_programs.add(
+            instruction.accounts[fields["legacy_token_2022_program"]]
+        )
+    if token_program not in _TOKEN_PROGRAMS or token_program not in permitted_programs:
+        raise DecodeError("Migration did not declare the pool's base token program")
     for name, expected in (
         ("pool", pool),
         ("base_mint", mint),
         ("quote_mint", quote),
-        ("base_token_program", token_program),
         ("creator", instruction.accounts[fields["pool_authority"]]),
     ):
         if create.accounts[accounts[name]] != expected:
