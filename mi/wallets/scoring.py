@@ -21,7 +21,8 @@ async def record_wallet_scores(
         raise ValueError("Score timestamp requires a timezone")
     as_of = as_of.astimezone(UTC)
     cohort = sorted(set(addresses))
-    ids = dict((await session.execute(select(Wallet.address, Wallet.id).where(Wallet.address.in_(cohort)))).tuples())
+    wallets = await session.execute(select(Wallet.address, Wallet.id).where(Wallet.address.in_(cohort)))
+    ids = {address: wallet_id for address, wallet_id in wallets.tuples()}
     ledgers: dict[str, WalletLedger] = {}
     unavailable = {}
     for address in cohort:
