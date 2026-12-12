@@ -174,6 +174,22 @@ position and an assembled Jupiter quote for the wallet and position size
 observed within five seconds before the last wallet transaction. The mark uses
 the quote's minimum output before any future network fees.
 
+## Evaluate wallet scores on a cloud host
+
+Use a common, completed history window for the wallets in the evaluation.
+Repeat `--wallet` to include peer wallets. The optional peers are used to
+compute the scoring prior. Supply the cutoff timestamp with a timezone.
+
+```sh
+uv run --locked python -m mi.wallets score --wallet "$WALLET" \
+  --from-slot "$START_SLOT" --through-slot "$END_SLOT" --as-of "$UTC_CUTOFF"
+```
+
+The command saves a versioned research report in PostgreSQL for each registered
+wallet. Repeating the same evaluation preserves one record. Output includes
+ineligible wallets with their metrics and eligibility reasons. Live rankings
+still require the 20-wallet accounting audit and measured copyability.
+
 ## Map
 | File | Purpose |
 |---|---|

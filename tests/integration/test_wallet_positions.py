@@ -6,6 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from mi.core.config import Settings
@@ -16,9 +17,11 @@ from mi.db.models import (
     Wallet,
     WalletBackfill,
     WalletHistoryTransaction,
+    WalletScore,
 )
 from mi.db.repositories import insert_once
 from mi.wallets.report import reconstruct_wallet
+from mi.wallets.scoring import record_wallet_scores
 
 _FIXTURES = Path(__file__).parents[1] / "fixtures" / "pump"
 
@@ -78,6 +81,15 @@ def test_positions_report_requires_complete_history_and_a_matching_fresh_quote()
                     assert isinstance(positions, dict)
                     assert positions[mint]["unrealized_pnl_lamports"] == 620_674_313
                     assert positions[mint]["valuation_quote_id"] == str(mark)
+
+                    scores = await record_wallet_scores(session, [address], slot, slot, as_of)
+                    assert scores["formula_version"] == "v1"
+                    assert await record_wallet_scores(session, [address, address], slot, slot, as_of) == scores
+                    score = (await session.scalars(select(WalletScore))).one()
+                    assert score.wallet_id == wallet_id and score.score is None
+                    assert score.formula_version == "v1" and score.as_of == as_of
+                    reasons = score.report["reasons"]
+                    assert isinstance(reasons, list) and "Fewer than 50 priced closed trades" in reasons
 
                     await insert_once(
                         session, WalletHistoryTransaction, wallet_id=wallet_id, signature="second",

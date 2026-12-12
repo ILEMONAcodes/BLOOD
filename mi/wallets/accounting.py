@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from mi.decode.pump import DecodedSwap, DecodeError, decode_transaction
 from mi.decode.pump_layouts import PUMP, WRAPPED_SOL
-from mi.wallets.fifo import Lot, Position
+from mi.wallets.fifo import Disposal, Lot, Position
 
 _COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111"
 TokenAccount = tuple[str, str]
@@ -91,6 +91,18 @@ def _quote(
     return gross_credit if 0 < gross_credit <= swap.quote_amount else None
 
 
+@dataclass(frozen=True, slots=True)
+class ClosedTrade:
+    timestamp: int | None
+    lots: tuple[Disposal, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class NetworkExpense:
+    timestamp: int | None
+    lamports: int
+
+
 @dataclass(slots=True)
 class WalletLedger:
     address: str
@@ -99,8 +111,25 @@ class WalletLedger:
     network_fees_lamports: int = 0
     unallocated_network_fees_lamports: int = 0
     observed_at: int | None = None
+    latest_transaction_at: int | None = None
+    missing_transaction_time: bool = False
+    trade_activity: set[int] = field(default_factory=set)
+    performance: list[ClosedTrade | NetworkExpense] = field(default_factory=list)
     _accounts: dict[TokenAccount, int] = field(default_factory=dict, init=False)
     _seen: set[str] = field(default_factory=set, init=False)
+
+    @property
+    def reconciled_in_window(self) -> bool:
+        return not self.issues and all(
+            all(lot.cost_lamports is not None for lot in position.lots)
+            and all(sale.pnl_lamports is not None for sale in position.sales)
+            for position in self.positions.values()
+        )
+
+    def _record_expense(self, fee: int, timestamp: int | None) -> None:
+        self.unallocated_network_fees_lamports += fee
+        if fee:
+            self.performance.append(NetworkExpense(timestamp, fee))
 
     def apply(self, signature: str, payload: dict[str, object]) -> None:
         if signature in self._seen:
@@ -109,6 +138,10 @@ class WalletLedger:
         raw_time = payload.get("blockTime")
         timestamp = raw_time if type(raw_time) is int and 0 <= raw_time <= 253_402_300_799 else None
         self.observed_at = timestamp
+        if timestamp is None:
+            self.missing_transaction_time = True
+        elif self.latest_transaction_at is None or timestamp > self.latest_transaction_at:
+            self.latest_transaction_at = timestamp
         fee = 0
         try:
             meta = _object(payload.get("meta"))
@@ -120,7 +153,7 @@ class WalletLedger:
             fee = _uint(meta.get("fee")) if keys[0] == self.address else 0
             self.network_fees_lamports += fee
             if meta["err"] is not None:
-                self.unallocated_network_fees_lamports += fee
+                self._record_expense(fee, timestamp)
                 return
             before = _token_balances(meta.get("preTokenBalances"), keys, self.address)
             after = _token_balances(meta.get("postTokenBalances"), keys, self.address)
@@ -128,7 +161,7 @@ class WalletLedger:
             swaps = [swap for swap in decoded.swaps if swap.wallet == self.address]
             quotes = [_quote(swap, keys, message, meta, fee) for swap in swaps]
         except (AccountingEvidenceError, DecodeError) as error:
-            self.unallocated_network_fees_lamports += fee
+            self._record_expense(fee, timestamp)
             self.issues.append((signature, str(error)))
             for position in self.positions.values():
                 position.reset_basis(position.amount)
@@ -186,7 +219,8 @@ class WalletLedger:
             and all(not delta or mint in trusted for mint, delta in changes.items())
         )
         allocated = fee if fully_priced and swaps else 0
-        self.unallocated_network_fees_lamports += fee - allocated
+        closed: dict[int, ClosedTrade] = {}
+        execution_order = {id(swap): index for index, swap in enumerate(swaps)}
         for mint in sorted(changes.keys() | trades.keys()):
             if mint in trusted:
                 position = self.positions[mint]
@@ -198,13 +232,17 @@ class WalletLedger:
                     amount = swap.wallet_base_transfer
                     if quote is None:
                         self.issues.append((signature, f"Wallet SOL amount unavailable for mint {mint}"))
+                    elif timestamp is not None:
+                        self.trade_activity.add(timestamp)
                     if swap.side == "buy":
                         position.acquire(Lot(amount, None if quote is None else quote + event_fee, timestamp, signature))
                     else:
+                        previous_sales = len(position.sales)
                         position.dispose(
                             amount, sale=True, proceeds=None if quote is None else quote - event_fee,
                             timestamp=timestamp, signature=signature,
                         )
+                        closed[execution_order[id(swap)]] = ClosedTrade(timestamp, tuple(position.sales[previous_sales:]))
                 continue
             delta = changes.get(mint, 0)
             if delta > 0:
@@ -213,6 +251,8 @@ class WalletLedger:
                 self.positions[mint].dispose(-delta, signature=signature)
             if delta and mint not in trades:
                 self.issues.append((signature, f"Token movement without verified swap for mint {mint}"))
+        self.performance.extend(closed[index] for index in sorted(closed))
+        self._record_expense(fee - allocated, timestamp)
 
 
 def _fits_balance(position: Position | None, events: list[tuple[DecodedSwap, int | None]], delta: int) -> bool:

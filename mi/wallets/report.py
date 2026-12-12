@@ -44,19 +44,25 @@ async def _mark(
     return matches.one_or_none()
 
 
-async def reconstruct_wallet(
+class WalletHistoryUnavailable(ValueError):
+    """The requested wallet window cannot be reconstructed."""
+
+
+async def load_wallet_ledger(
     session: AsyncSession,
     address: str,
     start_slot: int,
     end_slot: int,
-) -> dict[str, object]:
+) -> tuple[WalletBackfill, WalletLedger]:
     window = await session.scalar(
         select(WalletBackfill)
         .join(Wallet, Wallet.id == WalletBackfill.wallet_id)
         .where(Wallet.address == address, WalletBackfill.start_slot == start_slot, WalletBackfill.end_slot == end_slot)
     )
     if window is None or window.status != "complete":
-        raise ValueError("FIFO reconstruction requires a complete address-history backfill for the requested window")
+        raise WalletHistoryUnavailable(
+            "FIFO reconstruction requires a complete address-history backfill for the requested window"
+        )
     rows = await session.scalars(
         select(WalletHistoryTransaction)
         .where(
@@ -70,16 +76,24 @@ async def reconstruct_wallet(
         transactions = list(group)
         indexes = {row.transaction_index for row in transactions}
         if len(transactions) > 1 and (None in indexes or len(indexes) != len(transactions)):
-            raise ValueError(f"Block transaction order is unavailable for slot {slot}")
+            raise WalletHistoryUnavailable(f"Block transaction order is unavailable for slot {slot}")
         for row in transactions:
             payload = json.loads(row.payload_json, parse_float=Decimal)
             if not isinstance(payload, dict) or payload.get("slot") != row.slot:
-                raise ValueError("Stored transaction slot does not match its payload")
+                raise WalletHistoryUnavailable("Stored transaction slot does not match its payload")
             ledger.apply(row.signature, payload)
+    return window, ledger
 
+
+async def reconstruct_wallet(
+    session: AsyncSession,
+    address: str,
+    start_slot: int,
+    end_slot: int,
+) -> dict[str, object]:
+    window, ledger = await load_wallet_ledger(session, address, start_slot, end_slot)
     as_of = datetime.fromtimestamp(ledger.observed_at, UTC) if ledger.observed_at is not None else None
     positions = {}
-    uncertain = bool(ledger.issues)
     for mint, position in sorted(ledger.positions.items()):
         if not position.amount and not position.sales:
             continue
@@ -88,7 +102,6 @@ async def reconstruct_wallet(
         known_basis = sum(lot.cost_lamports for lot in position.lots if lot.cost_lamports is not None)
         unknown_basis = sum(lot.amount for lot in position.lots if lot.cost_lamports is None)
         unpriced_sales = sum(sale.amount for sale in position.sales if sale.pnl_lamports is None)
-        uncertain = uncertain or bool(unknown_basis or unpriced_sales)
         positions[mint] = {
             "amount": position.amount,
             "open_known_cost_lamports": known_basis,
@@ -107,7 +120,7 @@ async def reconstruct_wallet(
         "start_slot": start_slot,
         "end_slot": end_slot,
         "backfill_status": window.status,
-        "accounting_status": "uncertain" if uncertain else "reconciled_in_window",
+        "accounting_status": "reconciled_in_window" if ledger.reconciled_in_window else "uncertain",
         "as_of_last_wallet_transaction": as_of.isoformat() if as_of is not None else None,
         "network_fees_lamports": ledger.network_fees_lamports,
         "unallocated_network_fees_lamports": ledger.unallocated_network_fees_lamports,

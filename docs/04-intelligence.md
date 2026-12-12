@@ -19,6 +19,41 @@ Profitability 25, consistency 20, drawdown 20, win rate and profit factor 15, sa
 - Weight recent performance; flag wallets that stopped working.
 - Keep losing and inactive wallets in the data (survivorship bias).
 
+### Research score v1 calculation
+
+One closed trade is one priced sell execution, even when it consumes several
+FIFO lots. An active day has at least one verified, priced buy or sell in UTC.
+A score requires a complete address-history window, reconciled accounting,
+known timestamps, positive basis for each measured sale, at least 50 priced
+closed trades and 30 active days. Wallets without verified trade activity in
+the previous 30 days stay visible as inactive. The cutoff must be at or after
+the latest transaction in the window.
+
+Raw metrics retain every fully priced trade and deduct network fees that the
+ledger could not allocate to a trade. Drawdown is the absolute peak-to-trough
+decline in cumulative realized lamports. It uses realized cash flows because
+full marked portfolio equity is unavailable. The report also gives net PnL
+after removing the three largest positive trades, UTC weekly results, trade
+frequency, returns and holding time. Profit factor is null when there are
+zero losses, with a separate flag for a positive sample with no losses.
+
+For scoring, cap wins at the fourth-largest gain, or at zero if fewer than
+four wins exist. Give cash flows and sold cost basis from the last 30 days
+twice the weight for profitability and profit factor. Shrink the capped return
+and win rate with 20 trades of weight toward the mean of eligible peers in the
+same evaluation. Without peers, use zero return and a 50% win rate.
+
+- **Profitability (25)** scales linearly from zero to a 10% adjusted return.
+- **Consistency (20)** uses the fraction of elapsed Monday-to-Monday UTC
+  weeks that were profitable after the gain cap. Inactive weeks count.
+- **Drawdown (20)** subtracts capped realized drawdown divided by total sold
+  cost basis from one, then floors at zero.
+- **Win rate and profit factor (15)** averages the shrunk win rate with
+  capped profit factor scaled to full credit at 2.
+- **Sample size (10)** scales with the number of priced exits up to 200.
+- **Copyability (10)** remains unscored until latency and delayed-copy
+  results are available. Research scores currently have a maximum of 90.
+
 ## Clusters
 Link by shared funder, transfers, repeated same-slot or near-time entries, token overlap.
 Ignore exchange and service funders. Store evidence and confidence. A cluster counts as ONE confirmation.

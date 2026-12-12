@@ -298,3 +298,22 @@ class WalletHistoryTransaction(ObservedRecord):
     failed: Mapped[bool] = mapped_column(Boolean)
     transaction_index: Mapped[int | None] = mapped_column(BigInteger)
     payload_json: Mapped[str] = mapped_column(Text)
+
+
+class WalletScore(ObservedRecord):
+    __tablename__ = "wallet_scores"
+    identity_constraint = "uq_wallet_scores_result"
+    __table_args__ = (
+        UniqueConstraint("wallet_id", "formula_version", "result_digest", name=identity_constraint),
+        CheckConstraint("start_slot >= 0 AND end_slot >= start_slot"),
+        CheckConstraint("score BETWEEN 0 AND 100"),
+    )
+
+    wallet_id: Mapped[UUID] = mapped_column(ForeignKey("wallets.id"))
+    start_slot: Mapped[int] = mapped_column(BigInteger)
+    end_slot: Mapped[int] = mapped_column(BigInteger)
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    formula_version: Mapped[str] = mapped_column(Text)
+    result_digest: Mapped[str] = mapped_column(Text)
+    score: Mapped[Decimal | None] = mapped_column(ExactDecimal)
+    report: Mapped[dict[str, object]] = mapped_column(JSONB)
