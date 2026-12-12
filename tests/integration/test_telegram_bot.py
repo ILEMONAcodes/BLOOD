@@ -47,8 +47,11 @@ def test_telegram_allowlist_and_kill_survive_worker_restart() -> None:
         sessions = async_sessionmaker(engine)
         original: dict[str, Any]
         async with sessions() as session:
-            breaker = (await session.scalars(select(BuyBreaker))).one()
-            original = {key: getattr(breaker, key) for key in ("state", "changed_at", "source", "telegram_user_id")}
+            initial_breaker = (await session.scalars(select(BuyBreaker))).one()
+            original = {
+                key: getattr(initial_breaker, key)
+                for key in ("state", "changed_at", "source", "telegram_user_id")
+            }
 
         async def worker(updates: list[dict[str, object]]) -> list[str]:
             replies: list[str] = []
