@@ -22,8 +22,11 @@ and a Jupiter API key. No funded wallet until Phase 6.
 
 The [Check workflow](.github/workflows/check.yml) runs on GitHub-hosted Ubuntu
 for pushes and pull requests. On the runner, `make up` starts PostgreSQL and
-Redis and waits for them to become healthy. `make check` installs locked Python
-dependencies and runs Ruff, mypy, and pytest without provider credentials.
+Redis and waits for them to become healthy. `make migrate` applies the Alembic
+migrations to `DATABASE_URL`. CI checks the resulting schema against the models
+and runs Ruff, mypy, and pytest. The database tests use a disposable PostgreSQL
+instance configured through `TEST_DATABASE_URL`. The workflow needs no provider
+credentials.
 
 Task 1.1 is verified when the **Check** workflow succeeds. Continuous paper-mode
 monitoring will require an always-on cloud host.

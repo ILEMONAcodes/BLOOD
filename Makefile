@@ -1,7 +1,10 @@
-.PHONY: up check run-api
+.PHONY: up migrate check run-api
 
 up:
 	docker compose up --wait --wait-timeout 60
+
+migrate:
+	uv run --locked alembic upgrade head
 
 check:
 	uv sync --locked
