@@ -17,7 +17,7 @@ from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
-from mi.core.money import BaseUnits
+from mi.core.money import BaseUnits, parse_decimal
 
 
 class IntegerAmount(TypeDecorator[int]):
@@ -33,6 +33,14 @@ class IntegerAmount(TypeDecorator[int]):
         return None if value is None else int(value)
 
 
+class ExactDecimal(TypeDecorator[Decimal]):
+    impl = Numeric
+    cache_ok = True
+
+    def process_bind_param(self, value: Decimal | None, dialect: Dialect) -> Decimal | None:
+        return None if value is None else parse_decimal(value)
+
+
 class Base(DeclarativeBase):
     pass
 
@@ -44,7 +52,9 @@ class ObservedRecord(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
     source: Mapped[str] = mapped_column(Text)
-    confidence: Mapped[Decimal] = mapped_column(Numeric, CheckConstraint("confidence BETWEEN 0 AND 1"))
+    confidence: Mapped[Decimal] = mapped_column(
+        ExactDecimal, CheckConstraint("confidence BETWEEN 0 AND 1")
+    )
 
 
 class ChainEvent(ObservedRecord):

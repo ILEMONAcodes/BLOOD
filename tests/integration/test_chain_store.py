@@ -67,6 +67,10 @@ def test_chain_replay_preserves_top_level_and_inner_events() -> None:
             assert original.block_time == datetime(2025, 12, 31, 23, tzinfo=UTC)
             assert original.observed_at.utcoffset() == timedelta(0)
 
+            with pytest.raises(StatementError) as error:
+                await insert_once(session, WalletTransaction, **(event | {"confidence": 0.875}))
+            assert isinstance(error.value.orig, TypeError)
+
     asyncio.run(verify())
 
 
