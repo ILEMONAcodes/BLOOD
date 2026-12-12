@@ -1,5 +1,5 @@
 # Progress
-Current phase: 1 · Current task: 1.5 · Mode: paper
+Current phase: 1 · Current task: 1.6 · Mode: paper
 
 | Date | Task | Result | Decisions / open problems |
 |---|---|---|---|
@@ -7,3 +7,4 @@ Current phase: 1 · Current task: 1.5 · Mode: paper
 | 2026-12-12 | 1.2 | Completed. Validated environment settings, exact money types, and API log redaction passed `make up && make check` on [GitHub Actions](https://github.com/ILEMONAcodes/BLOOD/actions/runs/49003484114). | Settings default to paper and an empty Telegram allowlist. Tests cover float rejection and masking of configured credentials in log messages and tracebacks. |
 | 2026-12-12 | 1.3 | Completed. Applied the six chain and token tables on PostgreSQL 16 and verified schema consistency, duplicate inserts, mint identity across pools, and exact amount storage on [GitHub Actions](https://github.com/ILEMONAcodes/BLOOD/actions/runs/49004591274). Ruff, mypy, and all 23 tests passed. | Event uniqueness treats repeated NULL inner indexes as equal. Index zero identifies an inner instruction. `make migrate` uses `DATABASE_URL`. |
 | 2026-12-12 | 1.4 | Completed. Fixture tests for read-only Helius RPC, concurrent rate limiting, retries, per-attempt budgeting, and API-key redaction passed on [GitHub Actions](https://github.com/ILEMONAcodes/BLOOD/actions/runs/49005474541). | Defaults are 10 RPC requests per second and an estimated 1M-credit budget per client instance. The estimate resets when the client is recreated. Actual usage is tracked by Helius. The hosting budget remains open. |
+| 2026-12-12 | 1.5 | Completed. A forced WebSocket disconnect and a simulated ingestor restart recovered all expected signatures once with real Redis and Helius fixtures. Ruff, mypy, and all 41 tests passed on [GitHub Actions](https://github.com/ILEMONAcodes/BLOOD/actions/runs/49007121158). | The ingestor watches up to five configured addresses. New cursors start at the finalized head. Replay includes the entire cursor slot, and the producer stops at stream capacity to preserve pending entries. Continuous hosting and stream consumption are pending. |

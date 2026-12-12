@@ -7,6 +7,9 @@
   10 requests per second and a 1M-credit budget per instance. It reserves one credit per
   attempt, including retries. The counter is an in-memory estimate and resets when the
   client is recreated. The Helius dashboard tracks actual project-wide usage.
+- The ingestor uses standard finalized `logsSubscribe` notifications, which are available
+  on the Free plan. Helius meters WebSocket traffic separately by uncompressed data volume.
+  The HTTP credit counter excludes that traffic.
 - `getTransactionsForAddress` (Phase 2) charges 10 credits for signatures-only responses
   and 10 credits per 100 full transactions returned, rounded up with a 10-credit minimum.
   Verify current plan access before enabling that method.
