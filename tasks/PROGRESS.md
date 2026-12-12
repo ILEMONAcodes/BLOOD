@@ -1,5 +1,5 @@
 # Progress
-Current phase: 1 · Current task: 1.7 · Mode: paper
+Development phase: 2 · Next build task: 2.2 · Phase 1 cloud acceptance pending · Mode: paper
 
 | Date | Task | Result | Decisions / open problems |
 |---|---|---|---|
@@ -11,3 +11,4 @@ Current phase: 1 · Current task: 1.7 · Mode: paper
 | 2026-12-12 | 1.6 | Completed. Checked 20 finalized transactions against [Solscan](../tests/fixtures/pump/README.md) and pinned their raw RPC responses. Ruff, mypy, and all 68 tests passed on [GitHub Actions](https://github.com/ILEMONAcodes/BLOOD/actions/runs/49027571937). | The decoder handles direct SOL-paired trades and verified Pump-to-PumpSwap migrations. It reports unsupported routes and incomplete evidence. Worker integration and continuous hosting are pending. |
 | 2026-12-12 | 1.7 | Implemented the recorder and coverage audit. Alembic schema verification, Ruff, mypy, and all 77 tests passed on [GitHub Actions](https://github.com/ILEMONAcodes/BLOOD/actions/runs/49028606418). | Jupiter provides token-level liquidity and holder estimates plus size-specific SOL sell quotes. Risk still requires verified pool-excluded concentration. The 48-hour acceptance run needs an always-on cloud worker, hosted PostgreSQL, a Jupiter key, and the starting mints and sell sizes. |
 | 2026-12-12 | 1.8 | Completed. Telegram fixtures and PostgreSQL verified that strangers and group chats are ignored, repeated updates are skipped, and the buy breaker survives worker restart. Alembic schema verification, Ruff, mypy, and all 78 tests passed on [GitHub Actions](https://github.com/ILEMONAcodes/BLOOD/actions/runs/49029844061). | The server command sets the same breaker without Telegram credentials. Cloud delivery with a configured bot token and future order-entry integration are pending. |
+| 2026-12-12 | 2.1 | Completed. A cloud fixture test verified finalized pool discovery, wallet-to-swap provenance, replay deduplication, and preservation of unverified leaderboard sources. Alembic schema verification, Ruff, mypy, and all 79 tests passed on [GitHub Actions](https://github.com/ILEMONAcodes/BLOOD/actions/runs/49031092580). | Discovery scans a bounded recent window for an explicitly selected mint and pool. Continuous monitoring and wallet history backfill are later tasks. |
