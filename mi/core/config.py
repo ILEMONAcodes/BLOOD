@@ -6,6 +6,9 @@ from urllib.parse import unquote, urlsplit
 
 from pydantic import SecretStr
 
+HELIUS_FREE_REQUESTS_PER_SECOND = 10
+HELIUS_FREE_CREDITS = 1_000_000
+
 
 @dataclass(frozen=True, slots=True)
 class Settings:
@@ -13,6 +16,8 @@ class Settings:
     database_url: SecretStr | None = None
     redis_url: SecretStr | None = None
     helius_api_key: SecretStr | None = None
+    helius_rpc_requests_per_second: int = HELIUS_FREE_REQUESTS_PER_SECOND
+    helius_rpc_credit_budget: int = HELIUS_FREE_CREDITS
     jupiter_api_key: SecretStr | None = None
     telegram_bot_token: SecretStr | None = None
     telegram_allowed_user_ids: frozenset[int] = frozenset()
@@ -32,6 +37,12 @@ class Settings:
             database_url=_connection_url(env, "DATABASE_URL", ("postgresql", "postgresql+asyncpg")),
             redis_url=_connection_url(env, "REDIS_URL", ("redis", "rediss")),
             helius_api_key=SecretStr(helius_key) if helius_key else None,
+            helius_rpc_requests_per_second=_environment_int(
+                env, "HELIUS_RPC_REQUESTS_PER_SECOND", HELIUS_FREE_REQUESTS_PER_SECOND, minimum=1
+            ),
+            helius_rpc_credit_budget=_environment_int(
+                env, "HELIUS_RPC_CREDIT_BUDGET", HELIUS_FREE_CREDITS, minimum=0
+            ),
             jupiter_api_key=SecretStr(jupiter_key) if jupiter_key else None,
             telegram_bot_token=SecretStr(bot_token) if bot_token else None,
             telegram_allowed_user_ids=_allowed_user_ids(env.get("TELEGRAM_ALLOWED_USER_IDS", "")),
@@ -49,6 +60,18 @@ class Settings:
                 if password := urlsplit(url).password:
                     yield password
                     yield unquote(password)
+
+
+def _environment_int(env: Mapping[str, str], name: str, default: int, *, minimum: int) -> int:
+    if name not in env:
+        return default
+    try:
+        value = int(env[name])
+    except ValueError:
+        raise ValueError(f"{name} must be an integer at least {minimum}") from None
+    if value < minimum:
+        raise ValueError(f"{name} must be an integer at least {minimum}")
+    return value
 
 
 def _connection_url(

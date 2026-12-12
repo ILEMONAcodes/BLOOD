@@ -3,8 +3,13 @@
 ## Helius
 - Free: 1M credits/month, 10 requests/s. Developer: $49/month, 10M credits. Business: $499/month.
 - Mainnet LaserStream gRPC needs Business or higher. MI does not need it at first.
-- `getTransactionsForAddress` (wallet history) needs Developer or higher and costs 100 credits per call.
-  Budget for this from Phase 2.
+- Standard RPC calls used in Phase 1 cost one credit each. The HTTP client defaults to
+  10 requests per second and a 1M-credit budget per instance. It reserves one credit per
+  attempt, including retries. The counter is an in-memory estimate and resets when the
+  client is recreated. The Helius dashboard tracks actual project-wide usage.
+- `getTransactionsForAddress` (Phase 2) charges 10 credits for signatures-only responses
+  and 10 credits per 100 full transactions returned, rounded up with a 10-credit minimum.
+  Verify current plan access before enabling that method.
 - https://www.helius.dev/docs/billing/plans and https://www.helius.dev/docs/billing/credits
 
 ## Jupiter

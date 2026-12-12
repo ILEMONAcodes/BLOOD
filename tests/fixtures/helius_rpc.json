@@ -1,0 +1,20 @@
+{
+  "slot": {"jsonrpc": "2.0", "id": 1, "result": 341197053},
+  "signatures": {
+    "jsonrpc": "2.0", "id": 1,
+    "result": [{"signature": "fixture-signature", "slot": 341197053, "err": null, "memo": null, "blockTime": null, "confirmationStatus": "finalized"}]
+  },
+  "transaction": {
+    "jsonrpc": "2.0", "id": 1,
+    "result": {
+      "slot": 341197053,
+      "blockTime": null,
+      "version": 1,
+      "transaction": {"signatures": ["fixture-signature"], "message": {"accountKeys": [], "instructions": [], "transactionConfig": {"priorityFee": 50000}}},
+      "meta": {"err": null, "fee": 55000, "postTokenBalances": [{"uiTokenAmount": {"amount": "1", "uiAmount": 0.000000001, "decimals": 9, "uiAmountString": "0.000000001"}}]}
+    }
+  },
+  "missing_transaction": {"jsonrpc": "2.0", "id": 1, "result": null},
+  "rate_limit": {"jsonrpc": "2.0", "id": 1, "error": {"code": -32005, "message": "Too many requests"}},
+  "invalid_params": {"jsonrpc": "2.0", "id": 1, "error": {"code": -32602, "message": "Invalid params"}}
+}

@@ -11,13 +11,14 @@ dependencies = [
     "alembic>=1.13,<2",
     "asyncpg>=0.29,<1",
     "fastapi",
+    "httpx",
     "pydantic>=2,<3",
     "sqlalchemy>=2.0.16,<2.1",
     "uvicorn",
 ]
 
 [dependency-groups]
-dev = ["httpx", "mypy", "pytest", "ruff"]
+dev = ["mypy", "pytest", "ruff"]
 
 [tool.setuptools.packages.find]
 include = ["mi", "mi.*"]
