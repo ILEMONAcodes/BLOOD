@@ -232,6 +232,45 @@ lamport transfers before network fees where available. `/wallets` displays the
 latest recorded activity for each configured wallet. `/topwallets` displays
 the latest comparable research score cohort.
 
+## Run the cloud copy-delay experiment
+
+Record an eligible research score cohort before the holdout starts, then
+collect finalized wallet activity and exact-size quotes in the later window.
+Supply the same `--score-as-of` and `--train-through-slot` as the earlier
+score evaluation. Set the human approval delay in seconds from the intended
+workflow. Both slot bounds and timestamps must keep training and holdout
+separate.
+
+```sh
+uv run --locked python -m mi.backtest --quotes "$QUOTE_ARCHIVE" \
+  --score-as-of "$TRAINING_UTC" --train-through-slot "$TRAINING_END_SLOT" \
+  --from-slot "$HOLDOUT_START_SLOT" --through-slot "$HOLDOUT_END_SLOT" \
+  --start "$HOLDOUT_START_UTC" --end "$HOLDOUT_END_UTC" \
+  --approval-seconds "$APPROVAL_SECONDS" --capital-lamports "$CAPITAL_LAMPORTS" \
+  --trade-lamports "$TRADE_LAMPORTS" --position-cap-lamports "$POSITION_CAP" \
+  --exposure-cap-lamports "$EXPOSURE_CAP" --max-open-positions "$MAX_OPEN_POSITIONS" \
+  --stop-bps "$STOP_BPS" > copy-delay-report.md
+```
+
+The quote archive is JSON with `source` set to `jupiter-swap-v2` or
+`synthetic`, a public `taker` address, and a `quotes` array. Each quote
+provides a unique `reference`, token `mint`, `side` (`buy` or `sell`),
+timezone-aware `observed_at`, exact `input_amount` in raw units, and a
+`status` (`buildable`, `no_route` or `unavailable`). Buildable rows also
+provide `out_amount`, `min_out_amount`, total taker-paid `fee_lamports`
+and, when known, `expires_at`. Use lamports as buy input and sell output.
+Platform fees already reflected in quote outputs stay in those outputs.
+Retain the original quote evidence behind each reference.
+[Jupiter Swap V2 order fields](https://developers.jup.ag/docs/api-reference/swap/order)
+
+The current snapshot recorder stores sell observations at configured sizes.
+This report needs both buy and sell quotes at the replay sizes, including
+sell quotes for the conservative token amounts acquired by modeled buys.
+Simulated entries require an available sell route. Stops use two sell quotes
+within five seconds, and explicit route loss queues an exit until an
+executable quote returns. The result includes coverage, paid fees, and PnL
+with the three best closed trades removed.
+
 ## Map
 | File | Purpose |
 |---|---|
