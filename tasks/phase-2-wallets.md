@@ -3,7 +3,7 @@ Specs: 04, 07.
 - [x] 2.1 Candidate discovery with source recorded.
 - [x] 2.2 History backfill with credit budget. **Done when:** resumable and completeness labelled.
 - [ ] 2.3 FIFO positions and PnL. **Done when:** 20 hand-checked wallets match.
-- [ ] 2.4 Metrics and versioned score. **Done when:** a one-lucky-trade wallet ranks low.
+- [x] 2.4 Metrics and versioned score. **Done when:** a one-lucky-trade wallet ranks low.
 - [ ] 2.5 Clustering with evidence.
 - [ ] 2.6 Live monitoring and /wallets /topwallets.
 - [ ] 2.7 **Copy-delay experiment.** Rank on an earlier period. On a later one, simulate copying at 2s, 10s,
