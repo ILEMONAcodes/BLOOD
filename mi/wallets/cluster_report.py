@@ -14,7 +14,12 @@ from mi.db.models import (
     WalletHistoryTransaction,
 )
 from mi.db.repositories import insert_once
-from mi.decode.pump import DecodedSolTransfer, DecodedSwap, DecodeError, decode_transaction
+from mi.decode.pump import (
+    DecodedSolTransfer,
+    DecodedSwap,
+    DecodeError,
+    decode_transaction,
+)
 from mi.wallets.clustering import (
     RULE_VERSION,
     cluster_wallets,
