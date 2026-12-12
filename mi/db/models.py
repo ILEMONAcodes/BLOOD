@@ -317,3 +317,18 @@ class WalletScore(ObservedRecord):
     result_digest: Mapped[str] = mapped_column(Text)
     score: Mapped[Decimal | None] = mapped_column(ExactDecimal)
     report: Mapped[dict[str, object]] = mapped_column(JSONB)
+
+
+class WalletClusterRun(ObservedRecord):
+    __tablename__ = "wallet_cluster_runs"
+    identity_constraint = "uq_wallet_cluster_runs_result"
+    __table_args__ = (
+        UniqueConstraint("rule_version", "result_digest", name=identity_constraint),
+        CheckConstraint("start_slot >= 0 AND end_slot >= start_slot"),
+    )
+
+    start_slot: Mapped[int] = mapped_column(BigInteger)
+    end_slot: Mapped[int] = mapped_column(BigInteger)
+    rule_version: Mapped[str] = mapped_column(Text)
+    result_digest: Mapped[str] = mapped_column(Text)
+    report: Mapped[dict[str, object]] = mapped_column(JSONB)

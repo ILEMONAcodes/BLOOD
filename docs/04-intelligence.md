@@ -55,8 +55,30 @@ same evaluation. Without peers, use zero return and a 50% win rate.
   results are available. Research scores currently have a maximum of 90.
 
 ## Clusters
-Link by shared funder, transfers, repeated same-slot or near-time entries, token overlap.
-Ignore exchange and service funders. Store evidence and confidence. A cluster counts as ONE confirmation.
+Clustering v1 uses finalized Pump.fun and PumpSwap buys and standalone
+System Program SOL transfers. It uses the first observed buy slot for each
+wallet and mint in a common, complete address-history window. A pair links
+when it enters at least two shared mints in distinct slots for each wallet
+and has independent funding evidence. Entries match in the same slot or
+within three seconds and twelve slots.
+
+Funding evidence is either a direct transfer between the wallets or a
+shared, operator-reviewed non-service funder that transferred to both
+wallets when their recipient balances were zero. Transfers below 0.01 SOL
+are disregarded. A zero pre-balance describes the observed transaction and
+does not establish the wallet's original funding history.
+
+Known exchange and service addresses are supplied with the evaluation.
+Senders observed paying at least five distinct recipients in the selected
+histories are also excluded. Unreviewed shared funders remain supporting
+evidence and cannot create links, since the local histories cannot establish
+that those funders are private. Token overlap and repeated entries alone
+also cannot create links.
+
+Store the rule version, instructions, transaction signatures and heuristic
+confidence for each pair with evidence. Every connected group counts as one
+confirmation for the evaluated wallets. Group membership indicates a
+possible link between wallets. The analysis does not establish ownership.
 
 ## Live monitoring
 Detect buys, adds, partial and full exits, unusual behaviour. Store wallet, mint, signature,

@@ -15,6 +15,7 @@ from mi.core.logging import redact_logs
 from mi.db.connection import database_url
 from mi.providers.helius import HeliusClient
 from mi.wallets.backfill import backfill_wallet
+from mi.wallets.cluster_report import record_wallet_clusters
 from mi.wallets.discovery import discover_in_pool, record_leaderboard_candidate
 from mi.wallets.report import reconstruct_wallet
 from mi.wallets.scoring import record_wallet_scores
@@ -60,6 +61,15 @@ async def run(settings: Settings, args: argparse.Namespace) -> bool:
                 report = await record_wallet_scores(session, args.wallet, args.from_slot, args.through_slot, args.as_of)
             print(json.dumps(report, indent=2))
             return True
+
+        if args.command == "cluster":
+            async with sessions.begin() as session:
+                report = await record_wallet_clusters(
+                    session, set(args.wallet), args.from_slot, args.through_slot,
+                    service_addresses=set(args.exclude_service), reviewed_funders=set(args.non_service_funder),
+                )
+            print(json.dumps(report, indent=2))
+            return report["confirmations"] is not None
 
         async with httpx.AsyncClient() as http:
             if args.command == "backfill":
@@ -109,10 +119,16 @@ def main() -> None:
     score.add_argument("--from-slot", required=True, type=int)
     score.add_argument("--through-slot", required=True, type=int)
     score.add_argument("--as-of", required=True, type=datetime.fromisoformat)
+    cluster = commands.add_parser("cluster", help="Store wallet clusters and their on-chain evidence for research")
+    cluster.add_argument("--wallet", required=True, action="append", type=address)
+    cluster.add_argument("--from-slot", required=True, type=int)
+    cluster.add_argument("--through-slot", required=True, type=int)
+    cluster.add_argument("--exclude-service", default=[], action="append", type=address)
+    cluster.add_argument("--non-service-funder", default=[], action="append", type=address)
     args = parser.parse_args()
     if args.command == "scan" and not 1 <= args.limit <= 1000:
         parser.error("--limit must be between 1 and 1000")
-    if args.command in ("backfill", "positions", "score") and not 0 <= args.from_slot <= args.through_slot < 2**63:
+    if args.command in ("backfill", "positions", "score", "cluster") and not 0 <= args.from_slot <= args.through_slot < 2**63:
         parser.error("Expected a valid inclusive slot range")
     if args.command == "backfill" and args.max_credits < 1:
         parser.error("--max-credits must be positive")

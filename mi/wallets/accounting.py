@@ -4,10 +4,9 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from mi.decode.pump import DecodedSwap, DecodeError, decode_transaction
-from mi.decode.pump_layouts import PUMP, WRAPPED_SOL
+from mi.decode.pump_layouts import COMPUTE_BUDGET, PUMP, WRAPPED_SOL
 from mi.wallets.fifo import Disposal, Lot, Position
 
-_COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111"
 TokenAccount = tuple[str, str]
 
 
@@ -79,7 +78,7 @@ def _quote(
     for index, item in enumerate(_array(message.get("instructions"))):
         program_index = _uint(_object(item).get("programIdIndex"))
         if index != swap.location.instruction_index and (
-            program_index >= len(keys) or keys[program_index] != _COMPUTE_BUDGET
+            program_index >= len(keys) or keys[program_index] != COMPUTE_BUDGET
         ):
             return None
     index = keys.index(swap.wallet)

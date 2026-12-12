@@ -190,6 +190,22 @@ wallet. Repeating the same evaluation preserves one record. Output includes
 ineligible wallets with their metrics and eligibility reasons. Live rankings
 still require the 20-wallet accounting audit and measured copyability.
 
+## Cluster wallets on a cloud host
+
+Evaluate at least two wallets with complete backfills for the same slot
+window. Repeat `--exclude-service` for known exchange and service addresses
+and `--non-service-funder` for funders reviewed as non-service wallets.
+
+```sh
+uv run --locked python -m mi.wallets cluster --wallet "$WALLET_A" --wallet "$WALLET_B" \
+  --from-slot "$START_SLOT" --through-slot "$END_SLOT"
+```
+
+The command saves the evidence and rule version in PostgreSQL. Each link
+includes the transaction signatures and instruction positions that support
+it. The confirmation count treats each linked group as one and withholds the
+count if available histories disagree or relevant decoding is incomplete.
+
 ## Map
 | File | Purpose |
 |---|---|

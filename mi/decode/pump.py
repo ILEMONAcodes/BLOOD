@@ -7,6 +7,7 @@ from mi.decode.pump_layouts import (
     AMM_CREATE,
     AMM_SELL_EVENT,
     AMM_TRADES,
+    COMPUTE_BUDGET,
     CREATE_POOL_EVENT,
     CURVE_TRADES,
     MIGRATION_EVENT,
@@ -73,6 +74,15 @@ class DecodedMigration:
 
 
 @dataclass(frozen=True, slots=True)
+class DecodedSolTransfer:
+    location: ChainLocation
+    sender: str
+    recipient: str
+    lamports: int
+    recipient_pre_balance: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class DecodeIssue:
     location: ChainLocation
     reason: str
@@ -83,6 +93,7 @@ class DecodedTransaction:
     swaps: tuple[DecodedSwap, ...] = ()
     migrations: tuple[DecodedMigration, ...] = ()
     issues: tuple[DecodeIssue, ...] = ()
+    standalone_sol_transfers: tuple[DecodedSolTransfer, ...] = ()
 
 
 @dataclass(slots=True)
@@ -129,12 +140,26 @@ def decode_transaction(transaction: dict[str, object]) -> DecodedTransaction:
     swaps: list[DecodedSwap] = []
     migrations: list[DecodedMigration] = []
     issues: list[DecodeIssue] = []
+    transfers: list[DecodedSolTransfer] = []
+    transfers_only = True
     outer = _items(message.get("instructions"))
     if any(index >= len(outer) for index in groups):
         raise DecodeError("Inner instructions refer to an unknown outer instruction")
     for index, value in enumerate(outer):
         location = ChainLocation(signatures[0], slot, index, None, timestamp)
         root = _instruction(value, accounts, location)
+        if root.program != COMPUTE_BUDGET:
+            lamports = _system_lamports(root)
+            if lamports is None or len(root.accounts) != 2 or groups.get(index):
+                transfers_only = False
+            elif lamports:
+                sender, recipient = root.accounts
+                pre_balances = meta.get("preBalances")
+                pre = (
+                    pre_balances[accounts.index(recipient)]
+                    if isinstance(pre_balances, list) and len(pre_balances) == len(accounts) else None
+                )
+                transfers.append(DecodedSolTransfer(location, sender, recipient, lamports, _optional_balance(pre)))
         stack = [root]
         for inner_index, inner_value in enumerate(groups.get(index, ())):
             depth = _object(inner_value).get("stackHeight")
@@ -154,7 +179,7 @@ def decode_transaction(transaction: dict[str, object]) -> DecodedTransaction:
             stack.append(child)
         else:
             _decode(root, swaps, migrations, issues)
-    return DecodedTransaction(tuple(swaps), tuple(migrations), tuple(issues))
+    return DecodedTransaction(tuple(swaps), tuple(migrations), tuple(issues), tuple(transfers) if transfers_only else ())
 
 
 def _instruction(
@@ -411,13 +436,20 @@ def _transferred(
 
 def _native_debit(instruction: _Instruction, wallet: str) -> int:
     return sum(
-        _u64(child.data, 4)
+        lamports
         for child in instruction.children
-        if child.program == _SYSTEM
-        and child.accounts[:1] == (wallet,)
-        and len(child.data) == 12
-        and child.data[:4] == b"\x02\x00\x00\x00"
+        if child.accounts[:1] == (wallet,) and (lamports := _system_lamports(child)) is not None
     )
+
+
+def _system_lamports(instruction: _Instruction) -> int | None:
+    if instruction.program == _SYSTEM and len(instruction.data) == 12 and instruction.data[:4] == b"\x02\x00\x00\x00":
+        return _u64(instruction.data, 4)
+    return None
+
+
+def _optional_balance(value: object) -> int | None:
+    return value if type(value) is int and 0 <= value < 2**64 else None
 
 
 def _events(
