@@ -45,6 +45,39 @@ slots. The ingestor stops when `INGEST_STREAM_CAPACITY` is reached and retains t
 backlog and cursor for recovery. The fixture tests use disposable Redis and never
 contact Helius. Continuous running and stream consumption are separate milestones.
 
+## Record token snapshots on a cloud host
+
+Apply the database migrations with `make migrate` and run `make run-snapshots`
+as a supervised background service. Set `DATABASE_URL` and `JUPITER_API_KEY` in the
+host's environment. Set `SNAPSHOT_TARGETS` to comma-separated
+`mint:raw_amount` entries. Each sell size is an integer in the mint's smallest
+unit. The default cadence is five minutes. The worker aligns intervals to UTC
+and saves one set of observations per mint and interval.
+
+[Jupiter Tokens V2](https://developers.jup.ag/docs/api-reference/tokens/search)
+supplies estimated total USD liquidity, holder count, top-holder percentage, and
+its update timestamp. These are research inputs. Risk validation still requires
+a verified pool-excluded concentration measurement.
+[Jupiter Swap V2](https://developers.jup.ag/docs/api-reference/swap/order)
+supplies historical, size-specific sell quotes in lamports. With
+`SNAPSHOT_TAKER` set to a public wallet address, Jupiter also attempts to assemble
+an unsigned transaction. The worker records assembly status and discards the
+transaction. A successful assembly captures what Jupiter could build at quote
+time. The worker has no signer or submission path.
+
+After 48 hours, run the following with the same targets, amounts, taker and
+interval. Replace the timestamp with the actual aligned UTC start of the run.
+
+```sh
+uv run --locked python -m mi.market --audit-start 2026-12-12T00:00:00Z
+```
+
+The audit exits nonzero if any mint is missing a tick, the observations arrived
+after the interval, the provider timestamp is absent or older than one interval,
+a metric is missing, or the quote is unusable. With a taker configured, every
+quote must have successful assembly. Without one, the audit measures route
+quote coverage. Historical intervals missed during downtime remain visible.
+
 ## Map
 | File | Purpose |
 |---|---|

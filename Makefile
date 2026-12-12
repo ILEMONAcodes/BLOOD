@@ -17,3 +17,8 @@ run-api:
 
 run-ingestor:
 	uv run --locked python -m mi.ingest
+
+.PHONY: run-snapshots
+
+run-snapshots:
+	uv run --locked python -m mi.market

@@ -149,3 +149,52 @@ class Swap(ChainEvent):
         IntegerAmount,
         CheckConstraint("quote_amount BETWEEN 1 AND 18446744073709551615 AND quote_amount = trunc(quote_amount)"),
     )
+
+
+class TokenSnapshot(ObservedRecord):
+    __abstract__ = True
+
+    token_id: Mapped[UUID] = mapped_column(ForeignKey("tokens.id"))
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LiquiditySnapshot(TokenSnapshot):
+    __tablename__ = "liquidity_snapshots"
+    identity_constraint = "uq_liquidity_snapshots_tick"
+    __table_args__ = (UniqueConstraint("token_id", "scheduled_at", name=identity_constraint),)
+
+    provider_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    liquidity_usd: Mapped[Decimal | None] = mapped_column(ExactDecimal, CheckConstraint("liquidity_usd >= 0"))
+
+
+class HolderSnapshot(TokenSnapshot):
+    __tablename__ = "holder_snapshots"
+    identity_constraint = "uq_holder_snapshots_tick"
+    __table_args__ = (UniqueConstraint("token_id", "scheduled_at", name=identity_constraint),)
+
+    provider_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    holder_count: Mapped[int | None] = mapped_column(BigInteger, CheckConstraint("holder_count >= 0"))
+    top_holders_pct: Mapped[Decimal | None] = mapped_column(
+        ExactDecimal, CheckConstraint("top_holders_pct BETWEEN 0 AND 100"),
+    )
+
+
+class QuoteSnapshot(TokenSnapshot):
+    __tablename__ = "quote_snapshots"
+    identity_constraint = "uq_quote_snapshots_tick"
+    __table_args__ = (
+        UniqueConstraint("token_id", "scheduled_at", name=identity_constraint),
+        CheckConstraint("status IN ('buildable', 'route_only', 'unbuildable', 'unavailable')"),
+        CheckConstraint("input_amount BETWEEN 1 AND 18446744073709551615 AND input_amount = trunc(input_amount)"),
+        CheckConstraint("out_amount BETWEEN 1 AND 18446744073709551615 AND out_amount = trunc(out_amount)"),
+        CheckConstraint("min_out_amount BETWEEN 1 AND out_amount AND min_out_amount = trunc(min_out_amount)"),
+        CheckConstraint("slippage_bps BETWEEN 0 AND 10000"),
+    )
+
+    input_amount: Mapped[int] = mapped_column(IntegerAmount)
+    taker: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    out_amount: Mapped[int | None] = mapped_column(IntegerAmount)
+    min_out_amount: Mapped[int | None] = mapped_column(IntegerAmount)
+    slippage_bps: Mapped[int | None]
+    price_impact_pct: Mapped[Decimal | None] = mapped_column(ExactDecimal)
