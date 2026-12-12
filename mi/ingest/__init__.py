@@ -1,0 +1,1 @@
+"""Finalized Solana signature ingestion."""

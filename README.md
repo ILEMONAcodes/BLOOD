@@ -31,6 +31,20 @@ credentials.
 Task 1.1 is verified when the **Check** workflow succeeds. Continuous paper-mode
 monitoring will require an always-on cloud host.
 
+## Run the ingestor on a cloud host
+
+Supply `REDIS_URL`, `HELIUS_API_KEY`, and `INGEST_ADDRESSES` in the host environment and
+run `make run-ingestor`. Each of up to five addresses gets a Helius subscription.
+On first use an address starts at the current finalized slot. After reconnecting,
+the ingestor pages finalized history through the saved cursor slot, then advances
+the cursor. It also reconciles while connected so quiet gaps can be recovered.
+
+Redis stores one stream entry per transaction signature, even across overlapping
+addresses. Stream order is delivery order, since later recovery can append older
+slots. The ingestor stops when `INGEST_STREAM_CAPACITY` is reached and retains the
+backlog and cursor for recovery. The fixture tests use disposable Redis and never
+contact Helius. Continuous running and stream consumption are separate milestones.
+
 ## Map
 | File | Purpose |
 |---|---|

@@ -13,8 +13,10 @@ dependencies = [
     "fastapi",
     "httpx",
     "pydantic>=2,<3",
+    "redis>=6,<9",
     "sqlalchemy>=2.0.16,<2.1",
     "uvicorn",
+    "websockets>=15,<18",
 ]
 
 [dependency-groups]

@@ -1,0 +1,11 @@
+{
+  "accepted": {"jsonrpc": "2.0", "id": 1, "result": 24040},
+  "notification": {
+    "jsonrpc": "2.0",
+    "method": "logsNotification",
+    "params": {
+      "subscription": 24040,
+      "result": {"context": {"slot": 101}, "value": {"signature": "live-first", "err": null, "logs": []}}
+    }
+  }
+}

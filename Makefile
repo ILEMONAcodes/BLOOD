@@ -1,4 +1,4 @@
-.PHONY: up migrate check run-api
+.PHONY: up migrate check run-api run-ingestor
 
 up:
 	docker compose up --wait --wait-timeout 60
@@ -14,3 +14,6 @@ check:
 
 run-api:
 	uv run --locked uvicorn mi.api.main:app
+
+run-ingestor:
+	uv run --locked python -m mi.ingest
