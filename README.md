@@ -78,6 +78,22 @@ a metric is missing, or the quote is unusable. With a taker configured, every
 quote must have successful assembly. Without one, the audit measures route
 quote coverage. Historical intervals missed during downtime remain visible.
 
+## Run the Telegram bot on a cloud host
+
+Apply the migrations with `make migrate`. Configure `DATABASE_URL` and
+`TELEGRAM_BOT_TOKEN` in the host's secret settings. Set
+`TELEGRAM_ALLOWED_USER_IDS` to comma-separated numeric user IDs. Run
+`make run-bot` as a supervised cloud worker, with one polling worker per bot
+token and Telegram webhook delivery disabled. The commands are `/start`,
+`/help`, `/status`, and `/kill`, available in allowlisted private chats.
+
+`/kill` persists the buy breaker in PostgreSQL before the bot replies. The
+command preserves a stronger `HALTED` state and records the authorized user.
+If Telegram is unavailable, run `make kill-buys` from the cloud server with
+`DATABASE_URL` configured. This command uses the same breaker and only needs
+database access. The future order entry path must read this breaker before it
+allows a buy.
+
 ## Map
 | File | Purpose |
 |---|---|

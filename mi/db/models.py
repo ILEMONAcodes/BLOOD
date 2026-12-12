@@ -198,3 +198,27 @@ class QuoteSnapshot(TokenSnapshot):
     min_out_amount: Mapped[int | None] = mapped_column(IntegerAmount)
     slippage_bps: Mapped[int | None]
     price_impact_pct: Mapped[Decimal | None] = mapped_column(ExactDecimal)
+
+
+class BuyBreaker(Base):
+    __tablename__ = "buy_breaker"
+    __table_args__ = (
+        CheckConstraint("id = 1"),
+        CheckConstraint("state IN ('NORMAL', 'PAUSED', 'KILLED', 'HALTED')"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    state: Mapped[str] = mapped_column(Text)
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
+    source: Mapped[str] = mapped_column(Text)
+    telegram_user_id: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class TelegramCommand(Base):
+    __tablename__ = "telegram_commands"
+
+    bot_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    update_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger)
+    command: Mapped[str] = mapped_column(Text)
+    processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))

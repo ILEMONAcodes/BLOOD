@@ -22,3 +22,11 @@ run-ingestor:
 
 run-snapshots:
 	uv run --locked python -m mi.market
+
+.PHONY: run-bot kill-buys
+
+run-bot:
+	uv run --locked python -m mi.bot
+
+kill-buys:
+	uv run --locked python -m mi.bot --kill
