@@ -7,6 +7,6 @@ Specs: 02, 08.
 - [x] 1.5 Ingestor with cursor, reconnect, backfill, dedup. **Done when:** a forced disconnect loses and duplicates nothing.
 - [x] 1.6 Decode Pump.fun and PumpSwap swaps and migration. **Done when:** 20 real transactions match an explorer by hand.
 - [ ] 1.7 Snapshot recorder (liquidity, holders, sell quotes) for tracked tokens. **Done when:** runs 48h without gaps.
-- [ ] 1.8 Bot with allowlist, /start /help /status /kill. **Done when:** a stranger is ignored and kill persists a restart.
+- [x] 1.8 Bot with allowlist, /start /help /status /kill. **Done when:** a stranger is ignored and kill persists a restart.
 
 **Gate:** 7 days of continuous, verified data.
