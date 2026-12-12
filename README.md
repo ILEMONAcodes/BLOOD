@@ -94,6 +94,30 @@ If Telegram is unavailable, run `make kill-buys` from the cloud server with
 database access. The future order entry path must read this breaker before it
 allows a buy.
 
+## Discover wallet candidates on a cloud host
+
+Apply the migrations with `make migrate` and configure `DATABASE_URL` and
+`HELIUS_API_KEY` in the host's secret settings. Pass a tracked mint and the
+address of its Pump.fun bonding curve or PumpSwap pool. The command scans a
+bounded page of finalized activity and stores each decoded wallet with its
+source swap. Repeating the scan preserves the original observations.
+
+```sh
+uv run --locked python -m mi.wallets scan --mint "$TRACKED_MINT" --pool "$TRACKED_POOL" --limit 20
+```
+
+Discovery uses Helius's configured RPC rate and credit budget. It reports
+transactions it could not check and exits nonzero if evidence was incomplete.
+The scan covers recent pool transactions. Wallet history backfill and ranking
+are later steps.
+
+To record an unverified lead from a public leaderboard, provide the wallet
+address and the public page where it appeared.
+
+```sh
+uv run --locked python -m mi.wallets add-leaderboard --wallet "$WALLET" --source-url "$PUBLIC_LEADERBOARD"
+```
+
 ## Map
 | File | Purpose |
 |---|---|

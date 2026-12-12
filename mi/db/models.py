@@ -222,3 +222,32 @@ class TelegramCommand(Base):
     user_id: Mapped[int] = mapped_column(BigInteger)
     command: Mapped[str] = mapped_column(Text)
     processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
+
+
+class Wallet(ObservedRecord):
+    __tablename__ = "wallets"
+    identity_constraint = "uq_wallets_address"
+    __table_args__ = (UniqueConstraint("address", name=identity_constraint),)
+
+    address: Mapped[str] = mapped_column(Text)
+
+
+class WalletCandidateSource(ObservedRecord):
+    __tablename__ = "wallet_candidate_sources"
+    identity_constraint = "uq_wallet_candidate_sources_evidence"
+    __table_args__ = (
+        UniqueConstraint(
+            "wallet_id", "source", "swap_id", "reference",
+            name=identity_constraint, postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint(
+            "(source = 'helius_finalized_swap' AND swap_id IS NOT NULL AND reference IS NULL) OR "
+            "(source = 'public_leaderboard' AND swap_id IS NULL AND length(reference) > 0 "
+            "AND reference IS NOT NULL AND confidence = 0)",
+            name="ck_wallet_candidate_source_evidence",
+        ),
+    )
+
+    wallet_id: Mapped[UUID] = mapped_column(ForeignKey("wallets.id"))
+    swap_id: Mapped[UUID | None] = mapped_column(ForeignKey("swaps.id"))
+    reference: Mapped[str | None] = mapped_column(Text)
