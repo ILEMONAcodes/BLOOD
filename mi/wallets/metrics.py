@@ -92,10 +92,10 @@ def _sample(ledger: WalletLedger, as_of: int) -> _Sample:
     events: list[_Trade | NetworkExpense] = []
     trades: list[_Trade] = []
     unpriced = 0
-    for event in ledger.performance:
-        if isinstance(event, NetworkExpense):
-            events.append(event)
-        elif (trade := _closed_trade(event)) is not None:
+    for observation in ledger.performance:
+        if isinstance(observation, NetworkExpense):
+            events.append(observation)
+        elif (trade := _closed_trade(observation)) is not None:
             trades.append(trade)
             events.append(trade)
         else:
