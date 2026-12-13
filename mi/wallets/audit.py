@@ -23,7 +23,7 @@ _SIGNATURE = re.compile(r"[1-9A-HJ-NP-Za-km-z]{64,88}")
 
 
 def audit_window(rows: list[dict[str, object]], samples: int) -> tuple[int, int]:
-    slots = []
+    slots: list[int] = []
     for row in rows:
         slot = row.get("slot")
         if type(slot) is not int or slot < 0 or (slots and slot > slots[-1]):
