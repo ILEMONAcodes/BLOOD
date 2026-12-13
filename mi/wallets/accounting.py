@@ -3,7 +3,7 @@
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from mi.decode.pump import DecodedSwap, DecodeError, decode_transaction
+from mi.decode.pump import DecodedSwap, DecodedTokenBurn, DecodeError, decode_transaction
 from mi.decode.pump_layouts import COMPUTE_BUDGET, PUMP, WRAPPED_SOL
 from mi.wallets.fifo import Disposal, Lot, Position
 
@@ -102,6 +102,14 @@ class NetworkExpense:
     lamports: int
 
 
+@dataclass(frozen=True, slots=True)
+class TokenBurn:
+    signature: str
+    timestamp: int | None
+    amount: int
+    cost_lamports: int | None
+
+
 @dataclass(slots=True)
 class WalletLedger:
     address: str
@@ -113,13 +121,15 @@ class WalletLedger:
     latest_transaction_at: int | None = None
     missing_transaction_time: bool = False
     trade_activity: set[int] = field(default_factory=set)
-    performance: list[ClosedTrade | NetworkExpense] = field(default_factory=list)
+    performance: list[ClosedTrade | NetworkExpense | TokenBurn] = field(default_factory=list)
+    burns: dict[str, list[TokenBurn]] = field(default_factory=dict)
     _accounts: dict[TokenAccount, int] = field(default_factory=dict, init=False)
     _seen: set[str] = field(default_factory=set, init=False)
 
     @property
     def reconciled_in_window(self) -> bool:
-        return not self.issues and all(
+        burns_priced = all(burn.cost_lamports is not None for burns in self.burns.values() for burn in burns)
+        return not self.issues and burns_priced and all(
             all(lot.cost_lamports is not None for lot in position.lots)
             and all(sale.pnl_lamports is not None for sale in position.sales)
             for position in self.positions.values()
@@ -167,7 +177,7 @@ class WalletLedger:
             return
         if decoded.issues:
             self.issues.append((signature, "Unresolved Pump instruction"))
-        self._apply_balances(signature, timestamp, before, after, swaps, quotes, fee, bool(decoded.issues))
+        self._apply_balances(signature, timestamp, before, after, swaps, quotes, fee, decoded.burns, bool(decoded.issues))
 
     def _apply_balances(
         self,
@@ -178,11 +188,16 @@ class WalletLedger:
         swaps: list[DecodedSwap],
         quotes: list[int | None],
         fee: int,
+        token_burns: tuple[DecodedTokenBurn, ...],
         unresolved: bool,
     ) -> None:
         changes: dict[str, int] = defaultdict(int)
         opening: dict[str, int] = defaultdict(int)
         corrections: dict[str, int] = defaultdict(int)
+        burned_by_account: dict[TokenAccount, int] = defaultdict(int)
+        for burn in token_burns:
+            burned_by_account[burn.account, burn.mint] += burn.amount
+        unexplained_mints: set[str] = set()
         for account in sorted(before.keys() | after.keys()):
             mint = account[1]
             old, new = before.get(account, 0), after.get(account, 0)
@@ -193,6 +208,8 @@ class WalletLedger:
                 corrections[mint] += old - known
             self._accounts[account] = new
             changes[mint] += new - old
+            if old - new != burned_by_account.get(account, 0):
+                unexplained_mints.add(mint)
 
         for mint in changes:
             position = self.positions.setdefault(mint, Position())
@@ -247,7 +264,12 @@ class WalletLedger:
             if delta > 0:
                 self.positions[mint].acquire(Lot(delta, None, timestamp, signature))
             elif delta < 0:
-                self.positions[mint].dispose(-delta, signature=signature)
+                cost = self.positions[mint].dispose(-delta, signature=signature)
+                if mint not in trades and mint not in unexplained_mints and not unresolved:
+                    burn = TokenBurn(signature, timestamp, -delta, cost)
+                    self.burns.setdefault(mint, []).append(burn)
+                    self.performance.append(burn)
+                    continue
             if delta and mint not in trades:
                 self.issues.append((signature, f"Token movement without verified swap for mint {mint}"))
         self.performance.extend(closed[index] for index in sorted(closed))

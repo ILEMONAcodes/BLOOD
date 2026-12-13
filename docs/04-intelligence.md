@@ -5,6 +5,8 @@
 - Decode from pre/post balance changes, cross-checked with program events. One transaction can hold several swaps.
 - Lots are FIFO. Track partial exits, remaining balance, realized and unrealized PnL, network and priority fees, holding time.
 - Transfers are neither buys nor sells. Tokens received by transfer have unknown cost: flag, exclude from profit.
+- Verified SPL Token and Token-2022 burns remove FIFO units and their basis. The wallet report lists burns
+  separately from trades. A burn of units with unknown basis leaves the accounting window uncertain.
 - Label each history `complete`, `partial` or `uncertain`. Only `complete` is ranked.
 - Reconcile reconstructed balances with chain balances.
 
@@ -29,8 +31,8 @@ closed trades and 30 active days. Wallets without verified trade activity in
 the previous 30 days stay visible as inactive. The cutoff must be at or after
 the latest transaction in the window.
 
-Raw metrics retain every fully priced trade and deduct network fees that the
-ledger could not allocate to a trade. Drawdown is the absolute peak-to-trough
+Raw metrics retain every fully priced trade and deduct unallocated network fees
+and the known FIFO basis of burned units. Drawdown is the absolute peak-to-trough
 decline in cumulative realized lamports. It uses realized cash flows because
 full marked portfolio equity is unavailable. The report also gives net PnL
 after removing the three largest positive trades, UTC weekly results, trade

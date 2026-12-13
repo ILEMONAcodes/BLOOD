@@ -83,6 +83,13 @@ class DecodedSolTransfer:
 
 
 @dataclass(frozen=True, slots=True)
+class DecodedTokenBurn:
+    account: str
+    mint: str
+    amount: int
+
+
+@dataclass(frozen=True, slots=True)
 class DecodeIssue:
     location: ChainLocation
     reason: str
@@ -94,6 +101,7 @@ class DecodedTransaction:
     migrations: tuple[DecodedMigration, ...] = ()
     issues: tuple[DecodeIssue, ...] = ()
     standalone_sol_transfers: tuple[DecodedSolTransfer, ...] = ()
+    burns: tuple[DecodedTokenBurn, ...] = ()
 
 
 @dataclass(slots=True)
@@ -141,6 +149,7 @@ def decode_transaction(transaction: dict[str, object]) -> DecodedTransaction:
     migrations: list[DecodedMigration] = []
     issues: list[DecodeIssue] = []
     transfers: list[DecodedSolTransfer] = []
+    burns: list[DecodedTokenBurn] = []
     transfers_only = True
     outer = _items(message.get("instructions"))
     if any(index >= len(outer) for index in groups):
@@ -148,6 +157,7 @@ def decode_transaction(transaction: dict[str, object]) -> DecodedTransaction:
     for index, value in enumerate(outer):
         location = ChainLocation(signatures[0], slot, index, None, timestamp)
         root = _instruction(value, accounts, location)
+        instructions = [root]
         if root.program != COMPUTE_BUDGET:
             lamports = _system_lamports(root)
             if lamports is None or len(root.accounts) != 2 or groups.get(index):
@@ -177,9 +187,23 @@ def decode_transaction(transaction: dict[str, object]) -> DecodedTransaction:
             )
             stack[-1].children.append(child)
             stack.append(child)
+            instructions.append(child)
         else:
+            burns.extend(burn for instruction in instructions if (burn := _token_burn(instruction)) is not None)
             _decode(root, swaps, migrations, issues)
-    return DecodedTransaction(tuple(swaps), tuple(migrations), tuple(issues), tuple(transfers) if transfers_only else ())
+    return DecodedTransaction(
+        tuple(swaps), tuple(migrations), tuple(issues), tuple(transfers) if transfers_only else (), tuple(burns),
+    )
+
+
+def _token_burn(instruction: _Instruction) -> DecodedTokenBurn | None:
+    if instruction.program not in _TOKEN_PROGRAMS or len(instruction.accounts) < 3:
+        return None
+    data = instruction.data
+    if (data[:1], len(data)) not in {(b"\x08", 9), (b"\x0f", 10)}:
+        return None
+    amount = _u64(data, 1)
+    return DecodedTokenBurn(instruction.accounts[0], instruction.accounts[1], amount) if amount else None
 
 
 def _instruction(

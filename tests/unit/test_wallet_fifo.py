@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -6,6 +7,7 @@ import pytest
 
 from mi.wallets.accounting import WalletLedger
 from mi.wallets.fifo import Lot, Position
+from mi.wallets.metrics import evaluate_wallets
 
 _FIXTURES = Path(__file__).parents[1] / "fixtures" / "pump"
 _AUDIT = json.loads((_FIXTURES / "explorer-audit.json").read_text())
@@ -91,3 +93,60 @@ def test_balance_gap_resets_preexisting_basis_and_failed_fee_is_unallocated() ->
     ledger.apply("failed", payload)
     assert ledger.positions[mint].amount == 100
     assert ledger.unallocated_network_fees_lamports == 2 * payload["meta"]["fee"]
+
+
+@pytest.mark.parametrize(
+    ("program", "data", "inner", "remaining", "source", "priced", "verified"),
+    [
+        ("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", "6utZwXoe9XTM", False, 1, 1, True, True),
+        ("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "quQqSwhMaadAu", True, 1, 1, True, True),
+        ("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "quQqSwhMaadAu", False, 0, 1, True, False),
+        ("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", "6utZwXoe9XTM", False, 1, 5, True, False),
+        ("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", "6utZwXoe9XTM", False, 1, 1, False, True),
+    ],
+    ids=["token-2022", "spl-checked-cpi", "amount-mismatch", "wrong-account", "unknown-basis"],
+)
+def test_wallet_burn_requires_matching_source_and_amount(
+    program: str, data: str, inner: bool, remaining: int, source: int, priced: bool, verified: bool,
+) -> None:
+    ledger = WalletLedger("wallet")
+    before = {"accountIndex": 1, "owner": "wallet", "mint": "mint", "uiTokenAmount": {"amount": "3"}}
+    after = {**before, "uiTokenAmount": {"amount": str(remaining)}}
+    keys = ["wallet", "account", "mint", program, "caller", "other-account"]
+    ledger.apply("opening", {
+        "slot": 1, "blockTime": 10,
+        "transaction": {"signatures": ["opening"], "message": {"accountKeys": keys, "instructions": []}},
+        "meta": {"err": None, "fee": 0, "preTokenBalances": [before], "postTokenBalances": [before]},
+    })
+    position = ledger.positions["mint"]
+    if priced:
+        position.reset_basis(0)
+        position.acquire(Lot(3, 10, 10, "opening"))
+    burn = {"programIdIndex": 3, "accounts": [source, 2, 0], "data": data, "stackHeight": 2 if inner else 1}
+    payload: dict[str, object] = {
+        "slot": 2, "blockTime": 11,
+        "transaction": {"signatures": ["burn"], "message": {
+            "accountKeys": keys, "instructions": [{"programIdIndex": 4}] if inner else [burn],
+        }},
+        "meta": {
+            "err": None, "fee": 5, "preTokenBalances": [before], "postTokenBalances": [after],
+            "innerInstructions": [{"index": 0, "instructions": [burn]}] if inner else [],
+        },
+    }
+    ledger.apply("burn", payload)
+    ledger.apply("burn", payload)
+
+    assert position.amount == remaining
+    assert position.sales == []
+    assert ledger.unallocated_network_fees_lamports == 5
+    assert ledger.reconciled_in_window == (verified and priced)
+    if verified:
+        (observed,) = ledger.burns["mint"]
+        assert (observed.amount, observed.cost_lamports) == (2, 6 if priced else None)
+        assert position.lots[0].cost_lamports == (4 if priced else None)
+        metrics = evaluate_wallets({"wallet": ledger}, datetime.fromtimestamp(11, UTC))["wallet"].metrics
+        assert metrics["priced_closed_trades"] == 0
+        assert metrics["net_realized_known_pnl_lamports"] == (-11 if priced else -5)
+    else:
+        assert ledger.burns == {}
+        assert len(ledger.issues) == 1

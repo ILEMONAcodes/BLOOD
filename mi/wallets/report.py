@@ -95,7 +95,8 @@ async def reconstruct_wallet(
     as_of = datetime.fromtimestamp(ledger.observed_at, UTC) if ledger.observed_at is not None else None
     positions = {}
     for mint, position in sorted(ledger.positions.items()):
-        if not position.amount and not position.sales:
+        burns = ledger.burns.get(mint, [])
+        if not position.amount and not position.sales and not burns:
             continue
         mark = await _mark(session, address, mint, position, as_of) if as_of is not None else None
         available = [sale.pnl_lamports for sale in position.sales if sale.pnl_lamports is not None]
@@ -114,6 +115,7 @@ async def reconstruct_wallet(
             "valuation_quote_id": str(mark.id) if mark is not None else None,
             "lots": [asdict(lot) for lot in position.lots],
             "sales": [asdict(sale) for sale in position.sales],
+            "burns": [asdict(burn) for burn in burns],
         }
     return {
         "wallet": address,

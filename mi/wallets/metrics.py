@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, localcontext
 from statistics import median
 
-from mi.wallets.accounting import ClosedTrade, NetworkExpense, WalletLedger
+from mi.wallets.accounting import ClosedTrade, NetworkExpense, TokenBurn, WalletLedger
 
 FORMULA_VERSION = "v1"
 _MIN_TRADES = 50
@@ -89,15 +89,22 @@ def _sample(ledger: WalletLedger, as_of: int) -> _Sample:
     if ledger.missing_transaction_time:
         reasons.append("Transaction timestamps are incomplete")
 
-    events: list[_Trade | NetworkExpense] = []
+    events: list[_Trade | NetworkExpense | TokenBurn] = []
+    cashflows: list[int] = []
     trades: list[_Trade] = []
     unpriced = 0
     for observation in ledger.performance:
         if isinstance(observation, NetworkExpense):
             events.append(observation)
+            cashflows.append(-observation.lamports)
+        elif isinstance(observation, TokenBurn):
+            if observation.cost_lamports is not None:
+                events.append(observation)
+                cashflows.append(-observation.cost_lamports)
         elif (trade := _closed_trade(observation)) is not None:
             trades.append(trade)
             events.append(trade)
+            cashflows.append(trade.pnl)
         else:
             unpriced += 1
 
@@ -106,7 +113,6 @@ def _sample(ledger: WalletLedger, as_of: int) -> _Sample:
     win_rate = Decimal(sum(trade.pnl > 0 for trade in trades)) / count if count else _ZERO
     raw_returns = [Decimal(trade.pnl) / trade.cost for trade in trades if trade.cost > 0]
     holdings = [Decimal(trade.holding_seconds) for trade in trades if trade.holding_seconds is not None]
-    cashflows = [event.pnl if isinstance(event, _Trade) else -event.lamports for event in events]
     gains = sum(value for value in cashflows if value > 0)
     losses = -sum(value for value in cashflows if value < 0)
     capital = sum(trade.cost for trade in trades)

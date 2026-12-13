@@ -55,15 +55,17 @@ class Position:
         proceeds: int | None = None,
         timestamp: int | None = None,
         signature: str,
-    ) -> None:
+    ) -> int | None:
         if not 0 < amount <= self.amount:
             raise ValueError("Disposal exceeds available token units")
         self._amount -= amount
         remaining = amount
+        total_cost: int | None = 0
         while remaining:
             lot = self.lots.popleft()
             taken = min(remaining, lot.amount)
             cost = _share(lot.cost_lamports, taken, lot.amount)
+            total_cost = None if total_cost is None or cost is None else total_cost + cost
             received = _share(proceeds, taken, remaining)
             if sale:
                 self.sales.append(Disposal(
@@ -77,6 +79,7 @@ class Position:
                 self.lots.appendleft(Lot(
                     lot.amount - taken, _remainder(lot.cost_lamports, cost), lot.acquired_at, lot.signature,
                 ))
+        return total_cost
 
 
 def _share(total: int | None, part: int, whole: int) -> int | None:
