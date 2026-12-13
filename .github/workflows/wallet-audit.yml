@@ -9,9 +9,17 @@ on:
         type: string
         default: 4t5yDzzzA9PjweLsics9nQ2v7BiRXa747Y2aikdK2q2arPZC45Cize8Za4ToWBASzRwHnWr1QbaWE5rNVuv4oVRp
       samples:
-        description: Recent transactions to target per wallet window
+        description: Recent transactions to target when both slots are omitted
         required: true
         default: '10'
+      start_slot:
+        description: First slot of a fixed inclusive range (requires end_slot)
+        required: false
+        type: string
+      end_slot:
+        description: Last slot of a fixed inclusive range (requires start_slot)
+        required: false
+        type: string
         type: string
 
 permissions:
@@ -51,6 +59,11 @@ jobs:
           HELIUS_RPC_CREDIT_BUDGET: '45'
           SEED_SIGNATURE: ${{ inputs.seed_signature }}
           AUDIT_SAMPLES: ${{ inputs.samples }}
+          START_SLOT: ${{ inputs.start_slot }}
+          END_SLOT: ${{ inputs.end_slot }}
         run: |
           test -n "$HELIUS_API_KEY" || { echo 'HELIUS_API_KEY is missing from the wallet-audit environment'; exit 1; }
-          uv run --locked python -m mi.wallets.audit --seed-signature "$SEED_SIGNATURE" --samples "$AUDIT_SAMPLES"
+          args=(--seed-signature "$SEED_SIGNATURE" --samples "$AUDIT_SAMPLES")
+          if [[ -n "$START_SLOT" ]]; then args+=(--start-slot "$START_SLOT"); fi
+          if [[ -n "$END_SLOT" ]]; then args+=(--end-slot "$END_SLOT"); fi
+          uv run --locked python -m mi.wallets.audit "${args[@]}"
