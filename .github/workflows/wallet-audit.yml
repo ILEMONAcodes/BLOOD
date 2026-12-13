@@ -1,0 +1,56 @@
+name: Wallet audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed_signature:
+        description: Public finalized Pump transaction that identifies one wallet
+        required: true
+        type: string
+        default: 4t5yDzzzA9PjweLsics9nQ2v7BiRXa747Y2aikdK2q2arPZC45Cize8Za4ToWBASzRwHnWr1QbaWE5rNVuv4oVRp
+      samples:
+        description: Recent transactions to target per wallet window
+        required: true
+        default: '10'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wallet-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    environment: wallet-audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.8"
+          python-version: "3.12"
+          require-checksums: true
+      - run: uv sync --locked
+      - name: Migrate cloud database
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          test -n "$DATABASE_URL" || { echo 'DATABASE_URL is missing from the wallet-audit environment'; exit 1; }
+          make migrate
+          uv run --locked alembic current
+      - name: Prepare wallet history for manual review
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+          HELIUS_RPC_CREDIT_BUDGET: '45'
+          SEED_SIGNATURE: ${{ inputs.seed_signature }}
+          AUDIT_SAMPLES: ${{ inputs.samples }}
+        run: |
+          test -n "$HELIUS_API_KEY" || { echo 'HELIUS_API_KEY is missing from the wallet-audit environment'; exit 1; }
+          uv run --locked python -m mi.wallets.audit --seed-signature "$SEED_SIGNATURE" --samples "$AUDIT_SAMPLES"

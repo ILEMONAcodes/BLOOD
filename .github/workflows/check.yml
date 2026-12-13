@@ -22,3 +22,7 @@ jobs:
           python-version: "3.12"
           require-checksums: true
       - run: make up && make migrate && uv run --locked alembic check && make check
+      - name: Verify the psycopg audit connection path
+        env:
+          TEST_DATABASE_URL: postgresql://mi:mi@127.0.0.1:5432/mi?sslmode=disable&channel_binding=disable
+        run: uv run --locked pytest tests/integration/test_wallet_backfill.py tests/integration/test_wallet_positions.py

@@ -37,7 +37,7 @@ class Settings:
         bot_token = env.get("TELEGRAM_BOT_TOKEN", "").strip()
         return cls(
             trading_mode=cast(Literal["paper", "live"], mode),
-            database_url=_connection_url(env, "DATABASE_URL", ("postgresql", "postgresql+asyncpg")),
+            database_url=_connection_url(env, "DATABASE_URL", ("postgresql", "postgresql+asyncpg", "postgresql+psycopg")),
             redis_url=_connection_url(env, "REDIS_URL", ("redis", "rediss")),
             helius_api_key=SecretStr(helius_key) if helius_key else None,
             helius_rpc_requests_per_second=_environment_int(
