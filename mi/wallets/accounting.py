@@ -200,8 +200,8 @@ class WalletLedger:
         opening: dict[str, int] = defaultdict(int)
         corrections: dict[str, int] = defaultdict(int)
         burned_by_account: dict[TokenAccount, int] = defaultdict(int)
-        for burn in token_burns:
-            burned_by_account[burn.account, burn.mint] += burn.amount
+        for decoded_burn in token_burns:
+            burned_by_account[decoded_burn.account, decoded_burn.mint] += decoded_burn.amount
         unexplained_mints: set[str] = set()
         for account in sorted(before.keys() | after.keys()):
             mint = account[1]
