@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from mi.decode.pump import decode_transaction
 from mi.wallets.accounting import WalletLedger
 from mi.wallets.fifo import Lot, Position
 from mi.wallets.metrics import evaluate_wallets
@@ -150,3 +151,47 @@ def test_wallet_burn_requires_matching_source_and_amount(
     else:
         assert ledger.burns == {}
         assert len(ledger.issues) == 1
+
+
+def test_jupiter_route_fees_increase_buy_basis_and_reduce_sale_proceeds() -> None:
+    transactions = [
+        json.loads((_FIXTURES / f"jupiter-route-{side}.json").read_text(), parse_float=Decimal)
+        for side in ("buy", "add", "sell")
+    ]
+    evidence = [decode_transaction(payload) for payload in transactions]
+    assert all(len(result.swaps) == 1 and not result.issues for result in evidence)
+    swaps = [result.swaps[0] for result in evidence]
+    assert [swap.routing_fee_lamports for swap in swaps] == [1_700_000, 170_000, 1_577_258]
+    assert [swap.wallet_quote_transfer for swap in swaps] == [198_298_217, 19_829_824, 185_559_821]
+    ledger = WalletLedger(swaps[0].wallet)
+    for swap, payload in zip(swaps, transactions, strict=True):
+        ledger.apply(swap.location.signature, payload)
+    position = ledger.positions[swaps[0].mint]
+    assert ledger.reconciled_in_window
+    assert ledger.network_fees_lamports == 262_949
+    assert position.amount == 0
+    assert [(s.cost_lamports, s.proceeds_lamports, s.held_seconds) for s in position.sales] == [
+        (200_096_931, 167_448_531, 433), (20_084_058, 16_454_031, 366),
+    ]
+    assert sum(s.pnl_lamports for s in position.sales if s.pnl_lamports is not None) == -36_278_427
+
+
+@pytest.mark.parametrize("fault", ["unsupported_route", "wrong_fee_account", "missing_fee"])
+def test_jupiter_route_without_verified_fee_evidence_is_unpriced(fault: str) -> None:
+    payload = json.loads((_FIXTURES / "jupiter-route-buy.json").read_text(), parse_float=Decimal)
+    (original,) = decode_transaction(payload).swaps
+    index = original.location.instruction_index
+    route = payload["transaction"]["message"]["instructions"][index]
+    group = next(group for group in payload["meta"]["innerInstructions"] if group["index"] == index)
+    if fault == "unsupported_route":
+        route["data"] = ""
+    elif fault == "wrong_fee_account":
+        group["instructions"][0]["accounts"][1] = route["accounts"][3]
+    else:
+        group["instructions"].pop(0)
+    (swap,) = decode_transaction(payload).swaps
+    assert swap.routing_fee_lamports is None
+    ledger = WalletLedger(swap.wallet)
+    ledger.apply(swap.location.signature, payload)
+    assert not ledger.reconciled_in_window
+    assert ledger.positions[swap.mint].lots[0].cost_lamports is None

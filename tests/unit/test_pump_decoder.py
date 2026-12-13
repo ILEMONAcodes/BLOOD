@@ -20,7 +20,11 @@ def test_matches_explorer_review(case: dict[str, object]) -> None:
     result = decode_transaction(payload)
 
     assert not result.issues
-    actual = [{"kind": "swap", **asdict(swap)} for swap in result.swaps]
+    actual = []
+    for swap in result.swaps:
+        evidence = asdict(swap)
+        assert evidence.pop("routing_fee_lamports") == 0
+        actual.append({"kind": "swap", **evidence})
     actual.extend(
         {"kind": "migration", **asdict(migration)} for migration in result.migrations
     )

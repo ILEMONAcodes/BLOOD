@@ -4,6 +4,9 @@
 - Sources: on-chain activity around observed tokens first; public leaderboards only as unverified candidates.
 - Decode from pre/post balance changes, cross-checked with program events. One transaction can hold several swaps.
 - Lots are FIFO. Track partial exits, remaining balance, realized and unrealized PnL, network and priority fees, holding time.
+- A verified Jupiter v6 single-leg PumpSwap route includes its wrapped SOL platform fee in buy cost or
+  sell proceeds. Jupiter routes with insufficient fee evidence remain unpriced. Separate SOL transfers
+  outside the route and refundable account rent are excluded from swap PnL.
 - Transfers are neither buys nor sells. Tokens received by transfer have unknown cost: flag, exclude from profit.
 - Verified SPL Token and Token-2022 burns remove FIFO units and their basis. The wallet report lists burns
   separately from trades. A burn of units with unknown basis leaves the accounting window uncertain.

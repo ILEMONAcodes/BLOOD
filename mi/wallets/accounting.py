@@ -75,8 +75,13 @@ def _quote(
     meta: dict[str, object],
     fee: int,
 ) -> int | None:
+    if swap.routing_fee_lamports is None:
+        return None
     if swap.wallet_quote_transfer is not None:
-        return swap.wallet_quote_transfer if swap.wallet_quote_transfer > 0 else None
+        fee_adjusted = swap.wallet_quote_transfer + (
+            swap.routing_fee_lamports if swap.side == "buy" else -swap.routing_fee_lamports
+        )
+        return fee_adjusted if fee_adjusted > 0 else None
     if swap.program != PUMP or swap.side != "sell" or swap.location.inner_index is not None:
         return None
     # Isolate a direct curve sale. Other instructions may move SOL, reclaim rent, or pay tips.

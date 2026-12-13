@@ -1,5 +1,5 @@
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal, cast
 
 from mi.decode.pump_layouts import (
@@ -26,6 +26,9 @@ _SYSTEM = "11111111111111111111111111111111"
 _TOKEN_PROGRAMS = frozenset({_TOKEN, _TOKEN_2022})
 _EVENT_CPI = bytes.fromhex("e445a52e51cb9a1d")
 _PROGRAMS = frozenset({PUMP, PUMP_SWAP})
+# Jupiter's public instruction-parser IDL, Jupiter v6 `route`.
+_JUPITER = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
+_JUPITER_ROUTE = bytes.fromhex("e517cb977ae3ad2a")
 _BASE58 = {
     char: i
     for i, char in enumerate(
@@ -60,6 +63,7 @@ class DecodedSwap:
     quote_amount: int
     wallet_base_transfer: int
     wallet_quote_transfer: int | None
+    routing_fee_lamports: int | None = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,7 +216,7 @@ def _instruction(
     row = _object(value)
     try:
         program = accounts[_index(row.get("programIdIndex"))]
-        if program not in _PROGRAMS | _TOKEN_PROGRAMS | {_SYSTEM}:
+        if program not in _PROGRAMS | _TOKEN_PROGRAMS | {_JUPITER, _SYSTEM}:
             return _Instruction(location, program, (), b"")
         selected = tuple(
             accounts[_index(index)] for index in _items(row.get("accounts"))
@@ -260,8 +264,71 @@ def _decode(
         issues.append(DecodeIssue(instruction.location, reason))
         return
 
+    previous_swaps = len(swaps)
     for child in instruction.children:
         _decode(child, swaps, migrations, issues)
+    if instruction.program == _JUPITER:
+        routed = swaps[previous_swaps:]
+        if len(routed) == 1:
+            swaps[previous_swaps] = replace(routed[0], routing_fee_lamports=_jupiter_fee(instruction, routed[0]))
+        elif routed:
+            swaps[previous_swaps:] = [replace(swap, routing_fee_lamports=None) for swap in routed]
+
+
+def _jupiter_fee(route: _Instruction, swap: DecodedSwap) -> int | None:
+    # Verify a top-level route with one direct PumpSwap leg and the same user accounts.
+    if (
+        route.location.inner_index is not None or route.data[:8] != _JUPITER_ROUTE
+        or len(route.data) < 35 or int.from_bytes(route.data[8:12], "little") != 1
+        or len(route.accounts) < 9 or route.accounts[1] != swap.wallet
+        or swap.program != PUMP_SWAP or swap.wallet_quote_transfer is None
+    ):
+        return None
+    leg = next((child for child in route.children if child.location == swap.location), None)
+    if leg is None:
+        return None
+    _, fields = AMM_TRADES[leg.data[:8]]
+    base, quote = (leg.accounts[fields[key]] for key in ("user_base", "user_quote"))
+    if leg.accounts[fields["base_mint"]] == WRAPPED_SOL:
+        base, quote = quote, base
+    buy = swap.side == "buy"
+    source, destination = (quote, base) if buy else (base, quote)
+    destination_mint = swap.mint if buy else WRAPPED_SOL
+    if route.accounts[2:4] != (source, destination) or route.accounts[4] not in (_JUPITER, destination):
+        return None
+    if route.accounts[5] != destination_mint:
+        return None
+
+    fee_account = route.accounts[6]
+    route_input = _u64(route.data, len(route.data) - 19)
+    fee_bps = route.data[-1]
+    expected_fee = (route_input if buy else swap.wallet_quote_transfer) * fee_bps // 10_000
+    if route_input != (swap.wallet_quote_transfer + expected_fee if buy else swap.wallet_base_transfer):
+        return None
+    fee = 0
+    for child in route.children:
+        if child is leg or (
+            child.program == _JUPITER and child.accounts == (route.accounts[7],)
+            and child.data.startswith(_EVENT_CPI) and not child.children
+        ):
+            continue
+        amount = _jupiter_fee_transfer(child, swap.wallet, quote, fee_account)
+        if amount is None:
+            return None
+        fee += amount
+    return fee if fee == expected_fee else None
+
+
+def _jupiter_fee_transfer(instruction: _Instruction, wallet: str, quote: str, destination: str) -> int | None:
+    if instruction.program != _TOKEN or instruction.children or destination in (quote, _JUPITER):
+        return None
+    if len(instruction.data) == 9 and instruction.data[:1] == b"\x03":
+        expected_accounts = (quote, destination, wallet)
+    elif len(instruction.data) == 10 and instruction.data[:1] == b"\x0c":
+        expected_accounts = (quote, WRAPPED_SOL, destination, wallet)
+    else:
+        return None
+    return _u64(instruction.data, 1) if instruction.accounts == expected_accounts else None
 
 
 def _swap(instruction: _Instruction, name: str, fields: dict[str, int]) -> DecodedSwap:
