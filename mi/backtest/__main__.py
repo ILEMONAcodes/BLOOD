@@ -8,7 +8,8 @@ from pathlib import Path
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from mi.backtest.delay import Limits, QuoteArchive
+from mi.backtest.delay import Limits
+from mi.backtest.quote_io import load_quote_archive
 from mi.backtest.report import copy_delay_report
 from mi.core.config import Settings
 from mi.core.logging import redact_logs
@@ -20,7 +21,7 @@ _LOG = logging.getLogger("mi.backtest")
 async def run(settings: Settings, args: argparse.Namespace) -> None:
     raw = args.quotes.read_bytes()
     try:
-        archive = QuoteArchive.model_validate_json(raw)
+        archive = load_quote_archive(raw, json_lines=args.quotes.suffix == ".jsonl")
     except ValidationError as error:
         details = "; ".join(f"{'.'.join(map(str, issue['loc']))} {issue['msg']}" for issue in error.errors())
         raise ValueError(f"Invalid quote archive. {details}") from None

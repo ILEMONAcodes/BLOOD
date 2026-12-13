@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -15,6 +16,8 @@ from mi.decode.pump_layouts import WRAPPED_SOL
 _TOKENS = "https://api.jup.ag/tokens/v2/search"
 _ORDER = "https://api.jup.ag/swap/v2/order"
 MAX_AMOUNT = 2**64 - 1
+_ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
+_REFERENCE = re.compile(r"[A-Za-z0-9._:-]{1,160}")
 
 
 class JupiterError(RuntimeError):
@@ -36,6 +39,22 @@ class SellQuote:
     min_out_amount: int | None = None
     slippage_bps: int | None = None
     price_impact_pct: Decimal | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LamportCharge:
+    kind: Literal["signature", "priority", "rent"]
+    lamports: int
+    payer: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class OrderEvidence:
+    request_id: str
+    out_amount: int
+    min_out_amount: int
+    charges: tuple[LamportCharge, ...]
+    expires_at: datetime | None
 
 
 def raw_amount(value: object) -> int:
@@ -114,7 +133,35 @@ class JupiterMarket:
         )
 
     async def sell_quote(self, mint: str, amount: int, taker: str | None) -> SellQuote:
-        params = {"inputMint": mint, "outputMint": WRAPPED_SOL, "amount": str(amount), "swapMode": "ExactIn"}
+        quote, _ = await self._order_quote(mint, WRAPPED_SOL, amount, taker)
+        return quote
+
+    async def archive_order(
+        self, input_mint: str, output_mint: str, amount: int, taker: str,
+    ) -> OrderEvidence:
+        quote, row = await self._order_quote(input_mint, output_mint, amount, taker)
+        if quote.status != "buildable" or quote.out_amount is None or quote.min_out_amount is None:
+            raise JupiterError("Jupiter could not assemble the quote for the taker")
+        request_id = row.get("requestId")
+        if not isinstance(request_id, str) or not _REFERENCE.fullmatch(request_id):
+            raise JupiterError("Jupiter quote request identity is missing")
+
+        raw_expiry = row.get("expireAt")
+        expiry = _timestamp(raw_expiry)
+        if raw_expiry not in (None, "") and expiry is None:
+            raise JupiterError("Jupiter quote expiration is invalid")
+
+        charges = (
+            _charge(row, "signature", "signatureFee"),
+            _charge(row, "priority", "prioritizationFee"),
+            _charge(row, "rent", "rentFee"),
+        )
+        return OrderEvidence(request_id, quote.out_amount, quote.min_out_amount, charges, expiry)
+
+    async def _order_quote(
+        self, input_mint: str, output_mint: str, amount: int, taker: str | None,
+    ) -> tuple[SellQuote, dict[str, object]]:
+        params = {"inputMint": input_mint, "outputMint": output_mint, "amount": str(amount), "swapMode": "ExactIn"}
         if taker is not None:
             params["taker"] = taker
         row = await self._read(_ORDER, params)
@@ -135,7 +182,7 @@ class JupiterMarket:
             in_amount != amount or not 0 < minimum <= out_amount or not isinstance(route, list)
             or not route or type(bps) is not int or not 0 <= bps <= 10_000 or impact is None
         ):
-            raise JupiterError("Jupiter did not return a usable sell quote")
+            raise JupiterError("Jupiter did not return a usable quote")
         transaction = row.get("transaction")
         if taker is None and "transaction" in row and transaction is None:
             status: Literal["buildable", "route_only", "unbuildable", "unavailable"] = "route_only"
@@ -143,4 +190,17 @@ class JupiterMarket:
             status = "buildable" if transaction else "unbuildable"
         else:
             raise JupiterError("Jupiter returned an unexpected transaction status")
-        return SellQuote(status, out_amount, minimum, bps, impact)
+        return SellQuote(status, out_amount, minimum, bps, impact), row
+
+
+def _charge(
+    row: dict[str, object], kind: Literal["signature", "priority", "rent"], prefix: str,
+) -> LamportCharge:
+    amount, payer = row.get(f"{prefix}Lamports"), row.get(f"{prefix}Payer")
+    if type(amount) is not int or not 0 <= amount <= MAX_AMOUNT:
+        raise JupiterError("Jupiter quote fee amount is missing or invalid")
+    if payer is not None and (not isinstance(payer, str) or not _ADDRESS.fullmatch(payer)):
+        raise JupiterError("Jupiter quote fee payer is invalid")
+    if amount and payer is None:
+        raise JupiterError("Jupiter quote is missing a nonzero fee payer")
+    return LamportCharge(kind, amount, payer)

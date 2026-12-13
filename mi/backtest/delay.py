@@ -16,6 +16,20 @@ _ADDRESS = r"^[1-9A-HJ-NP-Za-km-z]{32,44}$"
 _U64 = 2**64 - 1
 
 
+class FeeCharge(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    kind: Literal["signature", "priority", "rent"]
+    lamports: int = Field(ge=0, le=_U64)
+    payer: str | None = Field(default=None, pattern=_ADDRESS)
+
+    @model_validator(mode="after")
+    def check_payer(self) -> "FeeCharge":
+        if self.lamports and self.payer is None:
+            raise ValueError("Nonzero fees need a known payer")
+        return self
+
+
 class Quote(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
@@ -29,6 +43,7 @@ class Quote(BaseModel):
     min_out_amount: int | None = Field(default=None, gt=0, le=_U64)
     fee_lamports: int | None = Field(default=None, ge=0, le=_U64)
     expires_at: AwareDatetime | None = None
+    fee_charges: tuple[FeeCharge, ...] | None = None
 
     @model_validator(mode="after")
     def check_evidence(self) -> "Quote":
@@ -42,7 +57,8 @@ class Quote(BaseModel):
             ):
                 raise ValueError("Buildable quotes need valid output amounts and taker-paid fees")
         elif any(
-            value is not None for value in (self.out_amount, self.min_out_amount, self.fee_lamports, self.expires_at)
+            value is not None
+            for value in (self.out_amount, self.min_out_amount, self.fee_lamports, self.expires_at, self.fee_charges)
         ):
             raise ValueError("Unavailable routes cannot carry executable amounts or fees")
         return self
@@ -62,6 +78,15 @@ class QuoteArchive(BaseModel):
         keys = {(quote.mint, quote.side, quote.input_amount, quote.observed_at) for quote in self.quotes}
         if len(keys) != len(self.quotes):
             raise ValueError("Only one quote state is allowed per time, mint, direction, and size")
+        for quote in self.quotes:
+            if quote.fee_charges is None:
+                continue
+            if (
+                len(quote.fee_charges) != 3
+                or {charge.kind for charge in quote.fee_charges} != {"signature", "priority", "rent"}
+                or sum(charge.lamports for charge in quote.fee_charges if charge.payer == self.taker) != quote.fee_lamports
+            ):
+                raise ValueError("The taker fee must match the archived signature, priority and rent charges")
         return self
 
 
@@ -101,6 +126,7 @@ class Limits:
 @dataclass(frozen=True, slots=True)
 class _Entry:
     signal: Signal
+    not_before: datetime
     deadline: datetime
     blocked: str = "missing_buy_quote"
 
@@ -109,8 +135,10 @@ class _Entry:
 class _Position:
     entry: _Entry
     quote: Quote
+    entry_sell_quote: Quote
     amount: int
     cost: int
+    entered_at: datetime
     stop_seen_at: datetime | None = None
     exit_reason: str | None = None
 
@@ -121,6 +149,7 @@ class ClosedTrade:
     mint: str
     entry_signal: str
     entry_quote: str
+    entry_sell_quote: str
     exit_quote: str
     entry_delay_ms: int
     reason: str
@@ -168,6 +197,7 @@ class _Replay:
     pending: dict[str, _Entry] = field(default_factory=dict)
     positions: dict[str, _Position] = field(default_factory=dict)
     latest_sell: dict[tuple[str, int], Quote] = field(default_factory=dict)
+    latest_buy: dict[str, Quote] = field(default_factory=dict)
     closed: list[ClosedTrade] = field(default_factory=list)
     skipped: Counter[str] = field(default_factory=Counter)
     buys: int = 0
@@ -195,22 +225,29 @@ class _Replay:
         if position is not None or signal.mint in self.pending:
             self.skipped["already_open_or_pending"] += 1
             return
-        self.pending[signal.mint] = _Entry(signal, min(at + _QUOTE_WINDOW, end))
+        self.pending[signal.mint] = _Entry(signal, at, min(at + _QUOTE_WINDOW, end))
 
     def buy(self, quote: Quote) -> None:
-        pending = self.pending.get(quote.mint)
-        if pending is None or quote.input_amount != self.limits.trade_lamports:
+        if quote.input_amount != self.limits.trade_lamports:
+            return
+        self.latest_buy[quote.mint] = quote
+        self._try_buy(quote.mint, quote.observed_at)
+
+    def _try_buy(self, mint: str, at: datetime) -> None:
+        pending = self.pending.get(mint)
+        quote = self.latest_buy.get(mint)
+        if pending is None or quote is None or quote.observed_at < pending.not_before or not _current(quote, at):
             return
         if not _usable(quote, self.limits.entry_slippage_bps):
-            self.pending[quote.mint] = _Entry(pending.signal, pending.deadline, "unusable_buy_quote")
+            self.pending[mint] = _Entry(pending.signal, pending.not_before, pending.deadline, "unusable_buy_quote")
             return
         assert quote.min_out_amount is not None and quote.fee_lamports is not None
         route = self.latest_sell.get((quote.mint, quote.min_out_amount))
         if (
-            route is None or not _current(route, quote.observed_at) or not _usable(route, self.limits.exit_slippage_bps)
+            route is None or not _current(route, at) or not _usable(route, self.limits.exit_slippage_bps)
             or route.fee_lamports is None or route.min_out_amount is None or route.fee_lamports >= route.min_out_amount
         ):
-            self.pending[quote.mint] = _Entry(pending.signal, pending.deadline, "missing_entry_sell_route")
+            self.pending[mint] = _Entry(pending.signal, pending.not_before, pending.deadline, "missing_entry_sell_route")
             return
         cost = quote.input_amount + quote.fee_lamports
         if (
@@ -218,19 +255,22 @@ class _Replay:
             or len(self.positions) >= self.limits.max_open_positions
             or cost + sum(position.cost for position in self.positions.values()) > self.limits.exposure_cap_lamports
         ):
-            del self.pending[quote.mint]
+            del self.pending[mint]
             self.skipped["size_or_capital_limit"] += 1
             return
         self.cash -= cost
         self.fees += quote.fee_lamports
         self.entries += 1
-        self.positions[quote.mint] = _Position(pending, quote, quote.min_out_amount, cost)
-        del self.pending[quote.mint]
+        self.positions[mint] = _Position(pending, quote, route, quote.min_out_amount, cost, at)
+        del self.pending[mint]
 
     def sell(self, quote: Quote) -> None:
         self.latest_sell[quote.mint, quote.input_amount] = quote
         position = self.positions.get(quote.mint)
-        if position is None or position.amount != quote.input_amount:
+        if position is None:
+            self._try_buy(quote.mint, quote.observed_at)
+            return
+        if position.amount != quote.input_amount:
             return
         if not _usable(quote, self.limits.exit_slippage_bps):
             position.stop_seen_at = None
@@ -254,8 +294,9 @@ class _Replay:
         signal = position.entry.signal
         assert signal.traded_at is not None
         self.closed.append(ClosedTrade(
-            signal.wallet, signal.mint, signal.signature, position.quote.reference, quote.reference,
-            (position.quote.observed_at - signal.traded_at) // timedelta(milliseconds=1),
+            signal.wallet, signal.mint, signal.signature, position.quote.reference,
+            position.entry_sell_quote.reference, quote.reference,
+            (position.entered_at - signal.traded_at) // timedelta(milliseconds=1),
             position.exit_reason, net - position.cost,
         ))
         self.cash += net

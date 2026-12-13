@@ -263,10 +263,34 @@ Platform fees already reflected in quote outputs stay in those outputs.
 Retain the original quote evidence behind each reference.
 [Jupiter Swap V2 order fields](https://developers.jup.ag/docs/api-reference/swap/order)
 
+For a bounded collection on the cloud host, set `JUPITER_API_KEY` in the
+host's secret settings and run:
+
+```sh
+uv run --locked python -m mi.backtest.capture --mint "$MINT" --taker "$PUBLIC_TAKER" \
+  --trade-lamports "$TRADE_LAMPORTS" --request-budget "$QUOTE_REQUESTS" \
+  --output holdout-quotes.jsonl
+```
+
+Repeat `--mint` for additional tokens. Supply `--sell-size MINT:RAW_AMOUNT`
+for positions from other runs. The collector requests an exact-size sell
+quote for each buy's minimum output and rotates through previously observed
+sell sizes. It counts every request attempt against the budget and writes
+each result to a new JSON Lines file. Pass that file directly to `--quotes`.
+It records Jupiter request IDs and the signature, priority, and rent fee
+payers, and discards unsigned transaction bytes. HTTP errors, missing fee
+details, and failed assembly are recorded as unavailable. The public taker
+may need the expected token balance for Jupiter to assemble a sell quote.
+Jupiter applies a shared organization rate limit across its main API calls.
+[Order fields](https://developers.jup.ag/docs/api-reference/swap/order) ·
+[Rate limits](https://developers.jup.ag/docs/portal/rate-limits)
+
 The current snapshot recorder stores sell observations at configured sizes.
 This report needs both buy and sell quotes at the replay sizes, including
 sell quotes for the conservative token amounts acquired by modeled buys.
-Simulated entries require an available sell route. Stops use two sell quotes
+Simulated entries require an available sell route. If the sell check comes
+after the buy observation, replay records the entry at the sell check only if
+the buy quote is still fresh and the entry window remains open. Stops use two sell quotes
 within five seconds, and explicit route loss queues an exit until an
 executable quote returns. The result includes coverage, paid fees, and PnL
 with the three best closed trades removed.

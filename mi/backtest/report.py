@@ -167,14 +167,15 @@ async def copy_delay_report(
     if any(run.closed for run in scenarios):
         lines.extend([
             "", "## Closed copy evidence", "",
-            "| Scenario | Source buy | Entry quote | Exit quote | Entry delay (ms) | Exit reason | PnL (lamports) |",
-            "|---|---|---|---|---:|---|---:|",
+            "| Scenario | Source buy | Entry quote | Sell-route check | Exit quote | Entry delay (ms) | Exit reason | PnL (lamports) |",
+            "|---|---|---|---|---|---:|---|---:|",
         ])
         for run in scenarios:
             for trade in run.closed:
                 lines.append(
                     f"| {run.label} {run.delay_seconds}s | `{trade.entry_signal}` | `{trade.entry_quote}`"
-                    f" | `{trade.exit_quote}` | {trade.entry_delay_ms} | {trade.reason.replace('_', ' ')}"
+                    f" | `{trade.entry_sell_quote}` | `{trade.exit_quote}` | {trade.entry_delay_ms}"
+                    f" | {trade.reason.replace('_', ' ')}"
                     f" | {_value(trade.pnl_lamports)} |"
                 )
     return "\n".join(lines)

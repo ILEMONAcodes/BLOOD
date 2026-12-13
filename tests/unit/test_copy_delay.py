@@ -61,10 +61,16 @@ def test_entry_requires_on_time_signal_and_sell_route_without_lookahead() -> Non
     fast = replay(signals, quotes, _LIMITS, start=_START, end=_at(40), label="Fixed", delay_seconds=2)
     assert fast.entries == 0 and fast.skipped_entries == {"signal_arrived_after_target": 1}
     slower = replay(signals, quotes, _LIMITS, start=_START, end=_at(40), label="Fixed", delay_seconds=10)
-    assert len(slower.closed) == 1 and slower.closed[0].entry_delay_ms == 12_000
-    assert slower.closed[0].entry_quote == quotes[2].reference
-    no_entry = replay(signals, quotes[:2], _LIMITS, start=_START, end=_at(40), label="Fixed", delay_seconds=10)
+    assert len(slower.closed) == 1 and slower.closed[0].entry_delay_ms == 11_000
+    assert slower.closed[0].entry_quote == quotes[0].reference
+    assert slower.closed[0].entry_sell_quote == quotes[1].reference
+    no_entry = replay(signals, quotes[:1], _LIMITS, start=_START, end=_at(40), label="Fixed", delay_seconds=10)
     assert no_entry.entries == 0 and no_entry.skipped_entries == {"missing_entry_sell_route": 1}
+    expired_buy = quotes[0].model_copy(update={"expires_at": _at(11)})
+    too_late = replay(
+        signals, [expired_buy, quotes[1]], _LIMITS, start=_START, end=_at(40), label="Fixed", delay_seconds=10,
+    )
+    assert too_late.entries == 0
 
 
 def test_stop_requires_two_recent_same_size_sell_quotes_and_respects_size_caps() -> None:
