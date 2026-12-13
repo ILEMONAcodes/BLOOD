@@ -3,7 +3,12 @@
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from mi.decode.pump import DecodedSwap, DecodedTokenBurn, DecodeError, decode_transaction
+from mi.decode.pump import (
+    DecodedSwap,
+    DecodedTokenBurn,
+    DecodeError,
+    decode_transaction,
+)
 from mi.decode.pump_layouts import COMPUTE_BUDGET, PUMP, WRAPPED_SOL
 from mi.wallets.fifo import Disposal, Lot, Position
 
