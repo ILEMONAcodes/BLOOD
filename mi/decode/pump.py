@@ -303,7 +303,10 @@ def _jupiter_fee(route: _Instruction, swap: DecodedSwap) -> int | None:
     route_input = _u64(route.data, len(route.data) - 19)
     fee_bps = route.data[-1]
     expected_fee = (route_input if buy else swap.wallet_quote_transfer) * fee_bps // 10_000
-    if route_input != (swap.wallet_quote_transfer + expected_fee if buy else swap.wallet_base_transfer):
+    # A buy can leave some of the declared input unspent in its source account.
+    if buy and swap.wallet_quote_transfer + expected_fee > route_input:
+        return None
+    if not buy and swap.wallet_base_transfer != route_input:
         return None
     fee = 0
     for child in route.children:
@@ -322,6 +325,7 @@ def _jupiter_fee(route: _Instruction, swap: DecodedSwap) -> int | None:
 def _jupiter_fee_transfer(instruction: _Instruction, wallet: str, quote: str, destination: str) -> int | None:
     if instruction.program != _TOKEN or instruction.children or destination in (quote, _JUPITER):
         return None
+    expected_accounts: tuple[str, ...]
     if len(instruction.data) == 9 and instruction.data[:1] == b"\x03":
         expected_accounts = (quote, destination, wallet)
     elif len(instruction.data) == 10 and instruction.data[:1] == b"\x0c":
