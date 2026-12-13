@@ -11,6 +11,7 @@ on:
       samples:
         description: Recent transactions to target when both slots are omitted
         required: true
+        type: string
         default: '10'
       start_slot:
         description: First slot of a fixed inclusive range (requires end_slot)
@@ -19,7 +20,6 @@ on:
       end_slot:
         description: Last slot of a fixed inclusive range (requires start_slot)
         required: false
-        type: string
         type: string
 
 permissions:
