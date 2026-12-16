@@ -13,6 +13,16 @@ on:
         required: true
         type: string
         default: '10'
+      rpc_credit_budget:
+        description: Maximum estimated Helius RPC credits for this run
+        required: true
+        type: choice
+        options:
+          - '45'
+          - '100'
+          - '250'
+          - '500'
+        default: '500'
       start_slot:
         description: First slot of a fixed inclusive range (requires end_slot)
         required: false
@@ -56,7 +66,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
-          HELIUS_RPC_CREDIT_BUDGET: '45'
+          HELIUS_RPC_CREDIT_BUDGET: ${{ inputs.rpc_credit_budget }}
           SEED_SIGNATURE: ${{ inputs.seed_signature }}
           AUDIT_SAMPLES: ${{ inputs.samples }}
           START_SLOT: ${{ inputs.start_slot }}
