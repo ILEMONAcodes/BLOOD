@@ -154,7 +154,7 @@ Run the **Wallet audit** workflow on `main`. It uses `DATABASE_URL`
 and `HELIUS_API_KEY` from the `wallet-audit` environment. Supply a
 public finalized Pump transaction signature that identifies one wallet.
 The workflow applies the migrations, backfills a bounded window within the
-selected Helius RPC credit budget (45, 100, 250, or 500), and prints the
+selected Helius RPC credit budget (45, 500, 1000, 2500, or 5000), and prints the
 accounting report when the evidence supports reconstruction. Use a larger
 budget for active wallets whose target window is behind many newer transactions.
 Compare the window's transactions and balances independently before counting
